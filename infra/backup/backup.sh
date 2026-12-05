@@ -47,8 +47,8 @@ partial=""
 on_error() {
   local msg="$step falhou (linha $1)"
   echo "backup: ERRO: $msg" >&2
-  # Arquivo pela metade não fica para trás.
-  if [ -n "$partial" ]; then rm -f -- "$partial"; fi
+  # Arquivo pela metade não fica para trás; se nem isso der certo, o status ainda é gravado.
+  if [ -n "$partial" ]; then rm -f -- "$partial" || true; fi
   write_status "$previous_success" "$msg" || true
   exit 1
 }
