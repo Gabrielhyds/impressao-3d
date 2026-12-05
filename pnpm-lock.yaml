@@ -65,6 +65,9 @@ importers:
       pino-http:
         specifier: ^11.0.0
         version: 11.0.0
+      prisma:
+        specifier: ^6.19.0
+        version: 6.19.3(typescript@5.9.3)
       redis:
         specifier: ^6.4.0
         version: 6.4.0
@@ -96,9 +99,6 @@ importers:
       '@types/supertest':
         specifier: ^7.2.1
         version: 7.2.1
-      prisma:
-        specifier: ^6.19.0
-        version: 6.19.3(typescript@5.9.3)
       supertest:
         specifier: ^7.3.2
         version: 7.3.2

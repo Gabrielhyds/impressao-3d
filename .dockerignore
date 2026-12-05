@@ -1,0 +1,18 @@
+# O contexto de build das imagens é a raiz do repositório; isto fica de fora.
+.git
+node_modules
+**/node_modules
+**/dist
+**/.output
+**/.nuxt
+**/.nitro
+**/.cache
+**/coverage
+**/test-results
+**/playwright-report
+*.tsbuildinfo
+.local
+.superpowers
+.env
+.env.*
+docs
