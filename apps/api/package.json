@@ -15,7 +15,8 @@
     "prisma": "prisma",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "cli": "tsx src/cli/users.ts"
   },
   "dependencies": {
     "@esteira/shared": "workspace:*",
@@ -45,6 +46,7 @@
     "@types/supertest": "^7.2.1",
     "prisma": "^6.19.0",
     "supertest": "^7.3.2",
+    "tsx": "^4.21.0",
     "typescript": "~5.9.3",
     "vitest": "^5.1.2"
   }

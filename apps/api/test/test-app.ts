@@ -81,7 +81,7 @@ export async function seedUser(prisma: PrismaService, input: SeedUserInput): Pro
       active: input.active ?? true,
     },
   });
-  return new UsersService(prisma).toDto(user);
+  return new UsersService(prisma, new PasswordService()).toDto(user);
 }
 
 /** Requisição de login encadeável: `await login(agent, email, senha).expect(200)`. */
