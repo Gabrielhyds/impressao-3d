@@ -30,8 +30,8 @@ Para criar outro administrador ou trocar uma senha pela linha de comando, dentro
 API:
 
 ```bash
-esteira exec api node dist/cli/users.js create-admin --email ana@exemplo.com --name Ana --password 'senha-forte-1'
-esteira exec api node dist/cli/users.js reset-password --email ana@exemplo.com --password 'outra-senha-1'
+esteira exec api node dist/cli/users.js users create-admin --email ana@exemplo.com --name Ana --password 'senha-forte-1'
+esteira exec api node dist/cli/users.js users reset-password --email ana@exemplo.com --password 'outra-senha-1'
 ```
 
 ## Backup
