@@ -12,8 +12,8 @@
 		X-Content-Type-Options "nosniff"
 	}
 
-	# API (NestJS, prefixo /api/v1)
-	handle /api/* {
+	# API (NestJS). Só /api/v1: /api/_nuxt_icon e outras rotas /api do Nuxt ficam com o web.
+	handle /api/v1/* {
 		reverse_proxy api:3000
 	}
 

@@ -31,5 +31,7 @@ export default defineNuxtConfig({
   },
   icon: {
     serverBundle: { collections: ['lucide'] },
+    // Os ícones usados pelo app vão no bundle do cliente: o painel não depende de /api/_nuxt_icon.
+    clientBundle: { scan: true },
   },
 });

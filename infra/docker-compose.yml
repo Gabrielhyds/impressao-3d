@@ -59,14 +59,12 @@ services:
       context: ..
       dockerfile: apps/web/Dockerfile
     restart: unless-stopped
-    # required: false só para `docker compose config` validar sem o .env; deploy.sh exige o arquivo.
-    env_file:
-      - path: ../.env
-        required: false
+    # Só o que o Nuxt usa: o .env inteiro (segredos da API e do banco) fica fora deste container.
     environment:
       NODE_ENV: production
       PORT: '3000'
       HOST: 0.0.0.0
+      NUXT_PUBLIC_BUSINESS_NAME: ${NUXT_PUBLIC_BUSINESS_NAME:-Esteira 3D}
 
   postgres:
     image: postgres:16-alpine
@@ -99,12 +97,12 @@ services:
   backup:
     build: ./backup
     restart: unless-stopped
+    # Só o que o backup.sh usa: o .env inteiro (segredos de sessão e cifra) fica fora deste container.
     environment:
       TZ: ${TZ:-America/Sao_Paulo}
-    # required: false só para `docker compose config` validar sem o .env; deploy.sh exige o arquivo.
-    env_file:
-      - path: ../.env
-        required: false
+      DATABASE_URL: ${DATABASE_URL:?defina DATABASE_URL no .env}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      RCLONE_REMOTE: ${RCLONE_REMOTE:-}
     volumes:
       - backups:/data/backups
       - uploads:/data/uploads:ro
