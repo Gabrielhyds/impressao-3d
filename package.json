@@ -13,7 +13,7 @@
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "typecheck": "pnpm --filter @esteira/shared build && pnpm -r typecheck",
-    "lint": "eslint .",
+    "lint": "eslint . && pnpm --filter web lint",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "prepare": "lefthook install"

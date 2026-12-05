@@ -10,3 +10,4 @@ onlyBuiltDependencies:
   - '@prisma/client'
   - '@prisma/engines'
   - argon2
+  - vue-demi

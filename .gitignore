@@ -12,3 +12,9 @@ coverage
 
 # Cache incremental do TypeScript
 *.tsbuildinfo
+
+# Nuxt
+.nitro
+.cache
+apps/web/test-results
+apps/web/playwright-report
