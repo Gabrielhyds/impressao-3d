@@ -6,10 +6,20 @@ const {
 } = useRuntimeConfig();
 const { user, logout } = useAuth();
 
-const items: NavigationMenuItem[] = [
+// Só ADMIN gerencia usuários (a API recusa os demais com 403), então o atalho só aparece para ele.
+const items = computed<NavigationMenuItem[]>(() => [
   { label: 'Início', icon: 'i-lucide-house', to: '/app' },
-  { label: 'Configurações', icon: 'i-lucide-settings', to: '/app/configuracoes' },
-];
+  {
+    label: 'Configurações',
+    icon: 'i-lucide-settings',
+    to: '/app/configuracoes',
+    defaultOpen: true,
+    children:
+      user.value?.role === 'ADMIN'
+        ? [{ label: 'Usuários', icon: 'i-lucide-users', to: '/app/configuracoes/usuarios' }]
+        : [],
+  },
+]);
 
 async function sair(): Promise<void> {
   await logout();
