@@ -5,6 +5,8 @@ import type { Env } from './config/env.js';
 import { HealthModule } from './health/health.module.js';
 import { PrismaHealthIndicator } from './prisma/prisma.health.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { RedisHealthIndicator } from './redis/redis.health.js';
+import { RedisModule } from './redis/redis.module.js';
 
 @Module({
   imports: [
@@ -21,7 +23,11 @@ import { PrismaModule } from './prisma/prisma.module.js';
       }),
     }),
     PrismaModule,
-    HealthModule.register({ imports: [PrismaModule], indicators: [PrismaHealthIndicator] }),
+    RedisModule,
+    HealthModule.register({
+      imports: [PrismaModule, RedisModule],
+      indicators: [PrismaHealthIndicator, RedisHealthIndicator],
+    }),
   ],
 })
 export class AppModule {}
