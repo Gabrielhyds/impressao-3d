@@ -1,0 +1,30 @@
+# Entrada única do sistema: HTTPS automático (Let's Encrypt) e roteamento para a API e o painel.
+# DOMAIN e ACME_EMAIL vêm do .env pelo docker-compose.yml.
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+	}
+
+	# API (NestJS). Só /api/v1: /api/_nuxt_icon e outras rotas /api do Nuxt ficam com o web.
+	handle /api/v1/* {
+		reverse_proxy api:3000
+	}
+
+	# Fotos e arquivos enviados: servidos direto do volume, sem passar pela API.
+	handle_path /uploads/* {
+		root * /srv/uploads
+		file_server
+	}
+
+	# Painel e vitrine (Nuxt)
+	handle {
+		reverse_proxy web:3000
+	}
+}

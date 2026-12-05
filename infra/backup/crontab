@@ -1,0 +1,2 @@
+# Todo dia às 3h (fuso do container, TZ). A saída vai para os logs do container.
+0 3 * * * /backup.sh >> /proc/1/fd/1 2>&1

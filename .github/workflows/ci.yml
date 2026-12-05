@@ -1,0 +1,96 @@
+# Integração contínua: qualidade (lint, formatação, tipos, testes com Postgres e Redis, build),
+# imagens Docker + Compose + Caddyfile, e busca por segredos no histórico.
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NUXT_TELEMETRY_DISABLED: '1'
+  CI: 'true'
+
+jobs:
+  qualidade:
+    name: Lint, tipos, testes e build
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: esteira
+          POSTGRES_PASSWORD: esteira
+          POSTGRES_DB: esteira_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U esteira -d esteira_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm typecheck
+      - name: Testes (as variáveis vêm do .env.test, o mesmo usado localmente)
+        run: |
+          set -a
+          source .env.test
+          set +a
+          pnpm test
+      - run: pnpm build
+
+  docker:
+    name: Imagens Docker, Compose e Caddyfile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Imagem da API
+        run: docker build -f apps/api/Dockerfile .
+      - name: Imagem do painel
+        run: docker build -f apps/web/Dockerfile .
+      - name: Imagem do backup
+        run: docker build infra/backup
+      - name: Compose de produção (sem segredos; .env gerado do .env.example)
+        run: |
+          sed 's/^#.*//' .env.example > "$RUNNER_TEMP/ci.env"
+          docker compose -f infra/docker-compose.yml --env-file "$RUNNER_TEMP/ci.env" config -q
+      - name: Caddyfile
+        run: |
+          docker run --rm -v "$PWD/infra/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            -e DOMAIN=exemplo.com.br -e ACME_EMAIL=alguem@exemplo.com.br \
+            caddy:2 caddy validate --config /etc/caddy/Caddyfile
+
+  gitleaks:
+    name: Segredos no histórico (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: 'false'

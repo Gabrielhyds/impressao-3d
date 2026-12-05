@@ -1,0 +1,122 @@
+# Produção: Caddy (HTTPS automático) na frente do painel (web) e da API, com PostgreSQL, Redis e o
+# container de backup. Lê o .env da raiz do repositório.
+# Uso, na raiz do repositório: docker compose -f infra/docker-compose.yml --env-file .env up -d --build
+# (infra/deploy.sh faz isso e mostra o estado dos serviços.)
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    environment:
+      DOMAIN: ${DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+      - uploads:/srv/uploads:ro
+    depends_on:
+      - api
+      - web
+
+  api:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    # required: false só para `docker compose config` validar sem o .env; deploy.sh exige o arquivo.
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      # Fixos aqui, independentemente do que o .env diga: o Caddy fala com a API na porta 3000.
+      NODE_ENV: production
+      PORT: '3000'
+    volumes:
+      - uploads:/data/uploads
+      - backups:/data/backups:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:3000/api/v1/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    # Só o que o Nuxt usa: o .env inteiro (segredos da API e do banco) fica fora deste container.
+    environment:
+      NODE_ENV: production
+      PORT: '3000'
+      HOST: 0.0.0.0
+      NUXT_PUBLIC_BUSINESS_NAME: ${NUXT_PUBLIC_BUSINESS_NAME:-Esteira 3D}
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: esteira
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: esteira
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U esteira -d esteira']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ['redis-server', '--appendonly', 'yes']
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Backup diário do banco e dos uploads, com cópia externa via rclone (imagem em infra/backup).
+  backup:
+    build: ./backup
+    restart: unless-stopped
+    # Só o que o backup.sh usa: o .env inteiro (segredos de sessão e cifra) fica fora deste container.
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+      DATABASE_URL: ${DATABASE_URL:?defina DATABASE_URL no .env}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      RCLONE_REMOTE: ${RCLONE_REMOTE:-}
+    volumes:
+      - backups:/data/backups
+      - uploads:/data/uploads:ro
+      # A configuração do rclone (rclone config) sobrevive a um `up -d --build`.
+      - rclone_config:/root/.config/rclone
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  redisdata:
+  uploads:
+  backups:
+  caddy_data:
+  caddy_config:
+  rclone_config:

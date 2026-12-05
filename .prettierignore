@@ -1,0 +1,11 @@
+node_modules
+dist
+.output
+.nuxt
+coverage
+.local
+.superpowers
+pnpm-lock.yaml
+LICENSE
+**/prisma/migrations
+docs/superpowers
