@@ -1,5 +1,6 @@
 import { Controller, Get, Req } from '@nestjs/common';
 import type { Request } from 'express';
+import { Public } from '../src/common/decorators/public.decorator.js';
 import {
   SESSION_COOKIE_NAME,
   SESSION_KEY_PREFIX,
@@ -8,6 +9,7 @@ import {
 import { createTestApp, type TestApp } from './test-app.js';
 
 // Rota só de teste: o login de verdade chega na Task 6. Aqui interessa o mecanismo da sessão.
+@Public()
 @Controller('probe-sessao')
 class SessionProbeController {
   @Get('entrar')

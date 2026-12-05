@@ -1,14 +1,17 @@
+import type { Role, UserDto } from '@esteira/shared';
 import type { Type } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test, type TestingModuleBuilder } from '@nestjs/testing';
 import type { RedisClientType } from 'redis';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
+import { PasswordService } from '../src/auth/password.service.js';
 import { ENV } from '../src/config/config.module.js';
 import { type Env, loadEnv } from '../src/config/env.js';
 import { configureApp } from '../src/configure-app.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { REDIS_CLIENT } from '../src/redis/redis.provider.js';
+import { UsersService } from '../src/users/users.service.js';
 
 export type TestAgent = ReturnType<typeof request.agent>;
 
@@ -56,4 +59,36 @@ export async function createTestApp(overrides: TestAppOverrides = {}): Promise<T
 /** Limpa as tabelas entre testes. */
 export async function resetDb(prisma: PrismaService): Promise<void> {
   await prisma.$executeRawUnsafe('TRUNCATE TABLE "users" CASCADE');
+}
+
+export interface SeedUserInput {
+  name: string;
+  email: string;
+  password: string;
+  role: Role;
+  active?: boolean;
+}
+
+/** Grava um usuário direto no banco, com a senha já em hash. */
+export async function seedUser(prisma: PrismaService, input: SeedUserInput): Promise<UserDto> {
+  const passwordHash = await new PasswordService().hash(input.password);
+  const user = await prisma.user.create({
+    data: {
+      name: input.name,
+      email: input.email,
+      passwordHash,
+      role: input.role,
+      active: input.active ?? true,
+    },
+  });
+  return new UsersService(prisma).toDto(user);
+}
+
+/** Requisição de login encadeável: `await login(agent, email, senha).expect(200)`. */
+export function login(
+  agent: TestAgent,
+  email: string,
+  password: string,
+): ReturnType<TestAgent['post']> {
+  return agent.post('/api/v1/auth/login').send({ email, password });
 }
