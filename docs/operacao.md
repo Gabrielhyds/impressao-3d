@@ -1,7 +1,7 @@
 # Operação em produção
 
 Como subir, atualizar, acompanhar e recuperar o Esteira 3D num servidor com Docker (por exemplo,
-uma VPS da Hostinger). A instalação do zero está em [instalacao.md](instalacao.md).
+uma VPS da Hostinger). A instalação do zero está em [instalacao-vps.md](instalacao-vps.md).
 
 Todos os comandos abaixo rodam na raiz do repositório clonado no servidor. Para abreviar o Compose,
 vale criar um apelido na sessão:

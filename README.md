@@ -6,7 +6,56 @@ Sistema de apoio para pequenos negócios de impressão 3D: controle de estoque d
 
 ## Estado do projeto
 
-Em construção. A fase 0 (fundação) está em andamento. O desenho completo do sistema, com objetivos, modelo de dados, fórmulas do precificador, fluxos da Shopee e fases de entrega, está em [docs/superpowers/specs/2026-12-05-esteira-3d-design.md](docs/superpowers/specs/2026-12-05-esteira-3d-design.md).
+Em construção. A **fase 0 (fundação)** está pronta: monorepo, login com sessão, painel com gestão de usuários, `health`, imagens Docker com Caddy (HTTPS automático), backup diário com cópia externa opcional e integração contínua. Estoque, precificador, vitrine e Shopee vêm nas fases seguintes.
+
+O desenho completo do sistema, com objetivos, modelo de dados, fórmulas do precificador, fluxos da Shopee e as fases de entrega, está em [docs/superpowers/specs/2026-12-05-esteira-3d-design.md](docs/superpowers/specs/2026-12-05-esteira-3d-design.md) (a tabela de fases fica na seção 14).
+
+## Rodar localmente
+
+Você precisa de **Node.js 22.22 ou mais novo** (o arquivo `.nvmrc` diz a versão), do **pnpm 10** (`corepack enable` ativa a versão fixada em `package.json`) e de um **PostgreSQL 16** e um **Redis 7** rodando na sua máquina. Para os dois serviços há duas opções:
+
+```bash
+# Opção A: com Docker
+docker compose -f infra/docker-compose.dev.yml up -d
+
+# Opção B: sem Docker, com os binários do postgres e do redis instalados na máquina
+scripts/dev-services.sh start
+```
+
+As duas criam o usuário `esteira` (senha `esteira`) e os bancos `esteira` e `esteira_test`.
+
+Depois:
+
+```bash
+git clone https://github.com/Gabrielhyds/impressao-3d.git
+cd impressao-3d
+cp .env.example .env
+```
+
+Abra o `.env` e preencha `SESSION_SECRET` (`openssl rand -base64 48`), `APP_ENCRYPTION_KEY` (`openssl rand -hex 32`) e os três `ADMIN_*` com o primeiro administrador. Os demais valores já apontam para os serviços locais. Então:
+
+```bash
+pnpm install
+pnpm --filter api db:deploy
+pnpm dev
+```
+
+A API sobe em `http://localhost:3001` e o painel em `http://localhost:3000`. Abra [http://localhost:3000/app](http://localhost:3000/app) e entre com o e-mail e a senha de `ADMIN_*` (o usuário é criado na primeira subida da API, só se ainda não existir nenhum). Sem `ADMIN_*`, crie o administrador pela linha de comando:
+
+```bash
+pnpm --filter api cli users create-admin --email ana@exemplo.com --name Ana --password 'senha-forte-1'
+```
+
+A API, o CLI e os scripts `db:migrate`/`db:deploy` leem o `.env` da raiz sozinhos (o Prisma chamado direto só lê um `.env` dentro de `apps/api/`).
+
+Outros comandos úteis: `pnpm test` (testes de tudo; os da API usam o banco `esteira_test`), `pnpm lint`, `pnpm typecheck`, `pnpm build`, e `pnpm --filter web e2e` (teste de navegador do painel, com a API e o painel já no ar).
+
+## Documentação
+
+- [Instalação na VPS](docs/instalacao-vps.md): servidor, Docker, domínio, `.env` e primeiro deploy.
+- [Operação](docs/operacao.md): atualizar, ver logs, backup, cópia externa no Google Drive e restauração.
+- [Guia da Shopee](docs/guia-shopee.md): o que pedir à Shopee desde já para a integração das fases 4 e 5.
+- [Contribuindo](CONTRIBUTING.md) e [segurança](SECURITY.md).
 
 ## Licença
 
