@@ -9,3 +9,6 @@ coverage
 .env.*
 !.env.example
 !.env.test
+
+# Cache incremental do TypeScript
+*.tsbuildinfo
