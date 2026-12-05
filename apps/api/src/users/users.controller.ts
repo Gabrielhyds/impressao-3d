@@ -5,7 +5,8 @@ import {
   UpdateUserSchema,
   type UserDto,
 } from '@esteira/shared';
-import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Req } from '@nestjs/common';
+import type { Request } from 'express';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
 import { ZodValidationPipe } from '../common/zod-validation.pipe.js';
@@ -28,11 +29,18 @@ export class UsersController {
   }
 
   @Patch(':id')
-  update(
+  async update(
     @Param('id') id: string,
     @Body(new ZodValidationPipe(UpdateUserSchema)) body: UpdateUserInput,
     @CurrentUser() actor: UserDto,
+    @Req() req: Request,
   ): Promise<UserDto> {
-    return this.users.update(id, body, actor);
+    const user = await this.users.update(id, body, actor);
+    // Quem troca a própria senha continua logado neste aparelho; os outros aparelhos caem.
+    if (id === actor.id && body.password !== undefined) {
+      const current = await this.users.findSessionUser(id);
+      if (current) req.session.sessionVersion = current.sessionVersion;
+    }
+    return user;
   }
 }

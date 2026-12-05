@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import type { UserDto } from '@esteira/shared';
+
 import { Injectable } from '@nestjs/common';
-import { UsersService } from '../users/users.service.js';
+import { type SessionUser, UsersService } from '../users/users.service.js';
 import { PasswordService } from './password.service.js';
 
 @Injectable()
@@ -20,13 +20,14 @@ export class AuthService {
   }
 
   /** `null` para e-mail desconhecido, senha errada ou usuário desativado, sem distinguir os casos. */
-  async validateCredentials(email: string, password: string): Promise<UserDto | null> {
+  async validateCredentials(email: string, password: string): Promise<SessionUser | null> {
     const found = await this.users.findByEmailWithHash(email);
     if (!found) {
       await this.passwords.verify(await this.decoyHash, password);
       return null;
     }
     const matches = await this.passwords.verify(found.passwordHash, password);
-    return matches && found.user.active ? found.user : null;
+    if (!matches || !found.user.active) return null;
+    return { user: found.user, sessionVersion: found.sessionVersion };
   }
 }

@@ -16,6 +16,12 @@ function isPrismaError(error: unknown, code: string): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === code;
 }
 
+/** O que uma sessão precisa saber do usuário: o DTO público e a versão que valida a sessão. */
+export interface SessionUser {
+  user: UserDto;
+  sessionVersion: number;
+}
+
 @Injectable()
 export class UsersService {
   constructor(
@@ -24,16 +30,21 @@ export class UsersService {
   ) {}
 
   /** `null` tanto para id desconhecido quanto para usuário desativado. */
-  async findActiveById(id: string): Promise<UserDto | null> {
+  async findSessionUser(id: string): Promise<SessionUser | null> {
     const user = await this.prisma.user.findUnique({ where: { id } });
-    return user?.active ? this.toDto(user) : null;
+    return user?.active ? { user: this.toDto(user), sessionVersion: user.sessionVersion } : null;
   }
 
   async findByEmailWithHash(
     email: string,
-  ): Promise<{ user: UserDto; passwordHash: string } | null> {
+  ): Promise<(SessionUser & { passwordHash: string }) | null> {
     const user = await this.prisma.user.findUnique({ where: { email } });
-    return user ? { user: this.toDto(user), passwordHash: user.passwordHash } : null;
+    if (!user) return null;
+    return {
+      user: this.toDto(user),
+      sessionVersion: user.sessionVersion,
+      passwordHash: user.passwordHash,
+    };
   }
 
   async list(): Promise<UserDto[]> {
@@ -69,7 +80,11 @@ export class UsersService {
     if (input.name !== undefined) data.name = input.name;
     if (input.role !== undefined) data.role = input.role;
     if (input.active !== undefined) data.active = input.active;
-    if (input.password !== undefined) data.passwordHash = await this.passwords.hash(input.password);
+    if (input.password !== undefined) {
+      data.passwordHash = await this.passwords.hash(input.password);
+      // Senha nova invalida toda sessão aberta: quem redefine a senha espera derrubar quem estiver dentro.
+      data.sessionVersion = { increment: 1 };
+    }
     try {
       const user = await this.prisma.user.update({ where: { id }, data });
       return this.toDto(user);

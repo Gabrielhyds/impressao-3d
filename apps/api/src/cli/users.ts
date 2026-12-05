@@ -43,7 +43,11 @@ async function resetPassword(prisma: PrismaClient, values: Record<string, string
   if (!parsed.success) throw new CliError(formatIssues(parsed.error.issues));
   const passwordHash = await new PasswordService().hash(parsed.data.password);
   try {
-    await prisma.user.update({ where: { email: parsed.data.email }, data: { passwordHash } });
+    // Senha nova invalida toda sessão aberta, como no painel.
+    await prisma.user.update({
+      where: { email: parsed.data.email },
+      data: { passwordHash, sessionVersion: { increment: 1 } },
+    });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
       throw new CliError('Usuário não encontrado');

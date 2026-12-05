@@ -30,14 +30,15 @@ export class AuthGuard implements CanActivate {
     const userId = req.session?.userId;
     if (!userId) throw new UnauthorizedException('Não autenticado');
 
-    // Consulta o banco a cada requisição: desativar um usuário derruba a sessão dele na hora.
-    const user = await this.users.findActiveById(userId);
-    if (!user) {
+    // Consulta o banco a cada requisição: desativar um usuário ou redefinir a senha dele derruba
+    // a sessão na hora (a versão gravada no login deixa de bater com a do banco).
+    const found = await this.users.findSessionUser(userId);
+    if (!found || found.sessionVersion !== (req.session.sessionVersion ?? 0)) {
       await destroySession(req);
       http.getResponse<Response>().clearCookie(SESSION_COOKIE_NAME, { path: '/' });
       throw new UnauthorizedException('Sessão inválida');
     }
-    req.user = user;
+    req.user = found.user;
     return true;
   }
 }

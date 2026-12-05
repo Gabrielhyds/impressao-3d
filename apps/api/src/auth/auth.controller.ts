@@ -32,12 +32,13 @@ export class AuthController {
     @Body(new ZodValidationPipe(LoginSchema)) body: LoginInput,
     @Req() req: Request,
   ): Promise<UserDto> {
-    const user = await this.auth.validateCredentials(body.email, body.password);
-    if (!user) throw new UnauthorizedException('E-mail ou senha inválidos');
+    const found = await this.auth.validateCredentials(body.email, body.password);
+    if (!found) throw new UnauthorizedException('E-mail ou senha inválidos');
     await regenerateSession(req);
-    req.session.userId = user.id;
+    req.session.userId = found.user.id;
+    req.session.sessionVersion = found.sessionVersion;
     await saveSession(req);
-    return user;
+    return found.user;
   }
 
   /** Público e idempotente: um cookie velho ou ausente também recebe 204. */
