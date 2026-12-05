@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Data | 2026-12-05 |
-| Status | Rascunho para aprovação |
+| Status | Rascunho para aprovação, revisão 2 (incorpora a revisão do construtor independente e os apontamentos do Codex no PR #1) |
 | Repositório | github.com/Gabrielhyds/impressao-3d (público) |
 | Stack definida pelo dono | Docker, TypeScript, NestJS, Nuxt, PostgreSQL, Redis |
 
@@ -122,16 +122,16 @@ Estrutura do repositório:
 
 ## 6. Modelo de domínio
 
-Convenções: identificadores no código em **inglês**, textos de interface em **pt-BR**. Dinheiro em **centavos inteiros** (BIGINT) em todo o código e banco; quantidades em `NUMERIC(14,4)`; percentuais em `NUMERIC(7,4)` (0.2000 = 20%). Toda tabela tem `created_at`, `updated_at`; registros de negócio importantes têm `created_by`.
+Convenções: identificadores no código em **inglês**, textos de interface em **pt-BR**. Valores monetários **finais** (preços, totais de venda, lucro, custo unitário de produto apresentado) em **centavos inteiros** (BIGINT). **Taxas unitárias** (custo médio por unidade de insumo, centavos por grama, tarifa por kWh, custo por hora) em `NUMERIC(18,6)` de centavos: um rolo de 1 kg a R$ 89,90 custa 8,99 centavos por grama, e arredondar isso antes de multiplicar pela ficha distorce o custo. Todo cálculo corre em decimal e arredonda **só no resultado** gravado como preço ou mostrado ao usuário. Quantidades em `NUMERIC(14,4)`; percentuais em `NUMERIC(7,4)` (0.2000 = 20%). Toda tabela tem `created_at`, `updated_at`; registros de negócio importantes têm `created_by`.
 
 ### 6.1 Insumos e estoque
 
 **Material (insumo)**
-- `name`, `code` (opcional, para busca rápida), `type` ∈ {FILAMENT, PART, PACKAGING, OTHER}, `unit` ∈ {UN, G, KG, FOLHA, M, ML, ROLO}, `track_stock` (false para cola, fita, coisas que não vale a pena controlar), `stock_qty` (cache do saldo), `min_qty`, `avg_cost` (centavos por unidade), `supplier` (texto), `notes`, `active`.
+- `name`, `code` (opcional, para busca rápida), `type` ∈ {FILAMENT, PART, PACKAGING, OTHER}, `unit` ∈ {UN, G, KG, FOLHA, M, ML, ROLO}, `track_stock` (false para cola, fita, coisas que não vale a pena controlar), `stock_qty` (cache do saldo), `min_qty`, `avg_cost` (centavos por unidade, com casas decimais), `supplier` (texto), `notes`, `active`.
 - Filamento: `type=FILAMENT`, `unit=G`, com `color` e `kind` (PLA, PETG…). Um rolo de 1 kg comprado por R$ 89,90 vira uma entrada de 1000 g a 8,99 centavos/g. O painel oferece esse atalho ("comprei X rolos de Y g por R$ Z").
 
 **StockMovement (movimentação)** — a fonte da verdade do estoque. Imutável.
-- `material_id`, `type` ∈ {PURCHASE, SALE, SALE_REVERSAL, ADJUSTMENT, LOSS, IMPORT_OPENING}, `qty` (com sinal: entradas positivas, saídas negativas), `unit_cost` (centavos; nas entradas é o custo pago, nas saídas é o custo médio no momento), `reference_type` + `reference_id` (venda, compra, ajuste), `reason` (texto livre em ajustes/perdas), `created_by`.
+- `material_id`, `type` ∈ {PURCHASE, SALE, SALE_REVERSAL, ADJUSTMENT, LOSS, IMPORT_OPENING}, `qty` (com sinal: entradas positivas, saídas negativas), `unit_cost` (centavos com casas decimais; nas entradas é o custo pago, nas saídas é o custo médio no momento), `reference_type` + `reference_id` (venda, compra, ajuste), `reason` (texto livre em ajustes/perdas), `created_by`.
 - `material.stock_qty` é sempre igual à soma dos movimentos; recalculável por comando de manutenção.
 - **Custo médio móvel:** a cada PURCHASE, `avg_cost = (stock_qty × avg_cost + qty × unit_cost) / (stock_qty + qty)`. Ajustes e saídas não alteram o custo médio. Se o saldo estiver negativo na hora da compra, o custo médio passa a ser o custo da compra.
 - **Saldo negativo é permitido** e destacado em vermelho. Um pedido da Shopee aconteceu, goste o estoque ou não; o sistema registra e avisa, em vez de recusar.
@@ -141,13 +141,14 @@ Convenções: identificadores no código em **inglês**, textos de interface em 
 ### 6.2 Produtos, variações e ficha de materiais
 
 **Product (produto)**
-- `name`, `slug`, `short_description`, `description` (markdown simples), `category_id` (categoria interna, livre), `tags[]`, `status` ∈ {DRAFT, ACTIVE, ARCHIVED}, `photos[]` (ordenadas, com alt), `weight_g`, `width_cm`, `height_cm`, `length_cm` (do pacote), `print_time_min`, `labor_min`, `packaging_cost` (centavos, opcional; senão usa o padrão global), `failure_rate_pct` (opcional; senão o padrão global), `days_to_ship` (prazo de postagem; impressão sob demanda costuma precisar de mais que 2 dias), `show_on_storefront`, `storefront_price_mode` ∈ {CHANNEL, MANUAL}, `storefront_manual_price`, `stock_mode` ∈ {DERIVED, MANUAL}, `manual_stock`.
+- `name`, `slug`, `short_description`, `description` (markdown simples), `category_id` (categoria interna, livre), `tags[]`, `status` ∈ {DRAFT, ACTIVE, ARCHIVED}, `photos[]` (ordenadas, com alt), `weight_g`, `width_cm`, `height_cm`, `length_cm` (do pacote), `print_time_min`, `labor_min`, `packaging_cost` (centavos, opcional; senão usa o padrão global), `failure_rate_pct` (opcional; senão o padrão global), `days_to_ship` (prazo de postagem; impressão sob demanda costuma precisar de mais que 2 dias), `show_on_storefront`, `storefront_price_mode` ∈ {CHANNEL, MANUAL}, `storefront_manual_price`.
 
 **Variant (variação)**
-- Todo produto tem pelo menos uma variação; quando só há uma, o painel a esconde. `name` ("Vermelho", "Azul/P"), `sku` (obrigatório e único; é a **chave de ligação** com anúncios e planilhas), `attributes` (JSON `{cor: "Vermelho", tamanho: "P"}`), `is_default`, `price_override` (opcional), `active`.
+- Todo produto tem pelo menos uma variação; quando só há uma, o painel a esconde. `name` ("Vermelho", "Azul/P"), `sku` (obrigatório e único; é a **chave de ligação** com anúncios e planilhas), `attributes` (JSON `{cor: "Vermelho", tamanho: "P"}`), `is_default`, `price_override` (opcional), `stock_mode` ∈ {DERIVED, MANUAL}, `manual_stock`, `active`. O modo de estoque fica **na variação**, não no produto, porque a Shopee controla estoque por modelo (variação) e uma cor pode ser manual enquanto outra é derivada da ficha.
 
 **BomLine (linha da ficha de materiais)**
 - `product_id` **ou** `variant_id` (exatamente um), `material_id`, `qty_per_unit`, `waste_pct` (opcional, perda esperada de corte/sobra). Linhas do produto valem para todas as variações; linhas da variação se somam a elas. É assim que "Kit 3 imãs" tem imãs e etiqueta no produto e o **filamento da cor** em cada variação.
+- **Quantidade efetiva** de uma linha: `qty_eff_i = qty_per_unit_i × (1 + waste_pct_i)`. É esse número, e só ele, que o custo (§6.4), a quantidade possível (§6.3) e a baixa na venda (§6.5) usam, para filamento e para componentes igualmente. Nenhum dos três cálculos pode divergir dos outros.
 - Exemplo do dono: *Kit 3 imãs — Vermelho* = 3 × Imã 20 mm (produto) + 2 × Folha de etiqueta A4 (produto) + 18 g × Filamento PLA Vermelho (variação).
 
 ### 6.3 Quantidade possível (estoque derivado)
@@ -156,10 +157,10 @@ Como não há estoque de produto pronto, o "estoque" de um produto é **quantas 
 
 ```
 possivel(variacao) = min, sobre cada linha i da ficha efetiva com track_stock = true,
-                     de floor( stock_qty_i / (qty_per_unit_i × (1 + waste_pct_i)) )
+                     de floor( stock_qty_i / qty_eff_i )
 ```
 
-Se não houver nenhuma linha rastreada, a quantidade possível é "ilimitada" e o sistema usa o `manual_stock`. Esse número alimenta o painel ("dá para montar 14 kits vermelhos") e a **sincronização de estoque com a Shopee** (§8.5), limitado por um teto configurável (padrão 100) e por uma margem de segurança (padrão 0). `stock_mode=MANUAL` ignora a ficha e usa `manual_stock`.
+Se não houver nenhuma linha rastreada, a quantidade possível é "ilimitada" e o sistema usa o `manual_stock` da variação. Esse número alimenta o painel ("dá para montar 14 kits vermelhos") e a **sincronização de estoque com a Shopee** (§8.5), onde vira `max(0, min(possível − margem_segurança, teto))`, com teto configurável (padrão 100) e margem de segurança (padrão 0). O `max(0, …)` existe porque um insumo com saldo negativo (§6.1) produz quantidade possível negativa, e a Shopee não aceita estoque negativo: o anúncio vai a zero, não a erro. `stock_mode=MANUAL` na variação ignora a ficha e usa `manual_stock`.
 
 ### 6.4 Custos e precificador
 
@@ -170,8 +171,8 @@ Vive em `packages/shared/pricing` como **funções puras e testadas**, usadas pe
 **Custo unitário de uma variação:**
 
 ```
-C_filamento   = Σ (gramas_i × avg_cost_i)                 linhas de filamento
-C_componentes = Σ (qty_i × (1 + waste_i) × avg_cost_i)    demais linhas
+C_filamento   = Σ (qty_eff_i × avg_cost_i)    linhas de filamento (qty_eff em gramas, já com desperdício)
+C_componentes = Σ (qty_eff_i × avg_cost_i)    demais linhas
 C_energia     = (print_time_min / 60) × printer_power_kw × energy_tariff
 C_maquina     = (print_time_min / 60) × machine_cost_per_hour
 C_mao_de_obra = (labor_min / 60) × labor_cost_per_hour
@@ -208,9 +209,10 @@ P_b = (C + shipping_cost + fixed_b + target_profit_fixed)
 **Sale (venda)**
 - `channel_id`, `source` ∈ {MANUAL, SHOPEE, SPREADSHEET}, `external_ref` (na Shopee, o `order_sn`; único por canal), `external_status` (texto bruto do canal), `status` ∈ {PENDING, CONFIRMED, CANCELLED}, `customer_label` (nome/apelido, opcional, sem dados sensíveis além do necessário), `sold_at`, `notes`, `fees_snapshot` (centavos, quando conhecido), itens `(variant_id, qty, unit_price)`. Itens sem variação conhecida (anúncio não vinculado) ficam com `variant_id = null` e `unmapped_label`, e a venda fica **PENDING de mapeamento**, visível num alerta.
 - **Confirmar** uma venda gera, para cada item, para cada linha da ficha efetiva, um movimento SALE de `−(qty_per_unit × (1 + waste) × qty)`, com `reference = sale`. Idempotente: uma venda confirmada não gera baixa duas vezes.
-- **Cancelar** uma venda confirmada gera movimentos SALE_REVERSAL que espelham a baixa. Cancelamento após envio (devolução) **não** é automático: o usuário decide se o material volta e registra um ajuste.
+- **Cancelar** uma venda confirmada gera movimentos SALE_REVERSAL que espelham a baixa, **desde que o pedido nunca tenha sido enviado**. Cancelamento depois do envio é devolução: a venda fica CANCELLED sem estorno automático e entra num alerta ("devolução: o material voltou?") para o usuário registrar um ajuste se fizer sentido. A mesma regra vale para vendas manuais e para a Shopee (§8.4).
 - **Venda manual:** tela rápida (canal, itens por busca, quantidade, preço pré-preenchido do ChannelPrice). Serve para feira, WhatsApp, Mercado Livre e qualquer canal sem integração.
-- **Importação por planilha** (plano B da Shopee, §8.1): o usuário sobe o arquivo exportado de "Meus Pedidos" da Shopee; o sistema casa linhas pelo **SKU do vendedor** (`variant.sku`), cria vendas com `source=SPREADSHEET` e `external_ref=order_sn`, ignora pedidos já importados, e lista o que não casou para mapeamento manual.
+- **Importação por planilha** (plano B da Shopee, §8.1): o usuário sobe o arquivo exportado de "Meus Pedidos" da Shopee; o sistema casa cada linha com uma variação, cria vendas com `source=SPREADSHEET` e `external_ref=order_sn`, ignora pedidos já importados, e lista o que não casou para mapeamento manual.
+- **Memória de mapeamento (`ExternalItemMap`)**: por canal, guarda a ligação entre um identificador externo e a variação interna. O identificador é o id do item/modelo quando existe (API) ou o par "nome do produto + nome da variação" quando só há planilha. A ordem de casamento é: SKU do vendedor igual a `variant.sku` → `ExternalItemMap` → sugestão por semelhança de nome (o usuário confirma) → manual. Toda confirmação manual alimenta a memória, de modo que **o mapeamento se faz uma vez**, mesmo em lojas cujos anúncios não têm SKU preenchido. A mesma tabela serve ao vínculo de anúncios pela API (§8.3).
 
 ### 6.6 Usuários
 
@@ -254,7 +256,7 @@ Esboço da página de produto (celular):
 
 ### 8.1 Pré-requisitos e plano B
 
-- O dono precisa criar a conta de desenvolvedor na Shopee Open Platform (tipo **vendedor**: CNPJ, Inscrição Estadual, razão social, uma venda nos últimos 30 dias), criar um app API v2 e aguardar aprovação. **Isso deve ser iniciado já**, em paralelo ao desenvolvimento, porque é o caminho crítico mais longo.
+- O dono precisa criar a conta de desenvolvedor na Shopee Open Platform (tipo **vendedor**: CNPJ, Inscrição Estadual, razão social, uma venda nos últimos 30 dias), criar um app API v2 e aguardar aprovação. **Isso deve ser iniciado já**, em paralelo ao desenvolvimento, porque é o caminho crítico mais longo. Entra como **ação do dono na fase 0**: criar o login na Open Platform, pedir a conta de desenvolvedor tipo vendedor, criar o app API v2 e obter as credenciais de **sandbox** (`partner_id`/`partner_key` de teste e loja de teste). Se a liberação para produção exigir a integração já funcionando no sandbox, a fase 4 passa à frente da fase 3 (vitrine) para o relógio da revisão começar antes; a ordem dessas duas fases é decidida quando a resposta da Shopee chegar.
 - Até a aprovação, e para sempre como alternativa, o sistema oferece: **importação de pedidos por planilha** (§6.5) e **exportação de anúncios em planilha** (§8.6, com as colunas do nosso modelo prontas para colar na planilha de upload em massa da Shopee).
 - Ambiente de testes: a Shopee oferece um sandbox com loja de teste; além dele, o repositório inclui um **simulador local da Shopee** (`apps/api/test/shopee-mock`), um servidor mínimo que responde aos endpoints usados e dispara webhooks, para que qualquer contribuidor desenvolva e teste sem conta na Shopee.
 
@@ -273,14 +275,14 @@ O dono já vende na Shopee, então a primeira coisa útil após conectar é **im
 - Tela de vínculo: lista cada anúncio/variação importado com sugestão automática por **SKU igual** e por nome parecido; o usuário confirma, escolhe outro produto ou cria o produto a partir do anúncio (pré-preenchendo nome, fotos, descrição e preço; a ficha de materiais fica para ele preencher).
 - Só anúncios vinculados geram baixa automática. Pedidos com itens não vinculados viram vendas PENDING com alerta (§6.5).
 
-**Listing (anúncio)**: `channel_id` (o canal Shopee), `product_id`, `external_item_id`, `status` ∈ {DRAFT, PUBLISHING, ACTIVE, UNLISTED, ERROR}, `origin` ∈ {IMPORTED, CREATED}, `payload` (último JSON enviado/recebido: título, descrição, categoria, atributos, logística, imagens), `sync_stock` (bool, padrão true), `last_synced_at`, `last_error`. **ListingVariant**: `listing_id`, `variant_id`, `external_model_id`, `external_sku`, `last_price_pushed`, `last_stock_pushed`.
+**Listing (anúncio)**: `channel_id` (o canal Shopee), `product_id`, `external_item_id`, `status` ∈ {DRAFT, PUBLISHING, ACTIVE, UNLISTED, ERROR}, `origin` ∈ {IMPORTED, CREATED}, `payload` (último JSON enviado/recebido: título, descrição, categoria, atributos, logística, imagens), `sync_stock` (bool; **nasce desligado** em anúncios importados e ligado nos criados pelo sistema; só pode ser ligado quando toda variação do anúncio tem ficha com ao menos uma linha rastreada ou `stock_mode=MANUAL`, para nunca zerar o estoque na Shopee por causa de uma ficha ainda incompleta), `last_synced_at`, `last_error`. **ListingVariant**: `listing_id`, `variant_id`, `external_model_id`, `external_sku`, `last_price_pushed`, `last_stock_pushed`.
 
 ### 8.4 Pedidos → vendas → baixa
 
 - Endpoint público `POST /api/v1/webhooks/shopee`: valida a assinatura do cabeçalho `Authorization` (HMAC-SHA256 de `url|corpo` com a `partner_key`), responde 200 imediatamente e enfileira o evento bruto (`ShopeeWebhookEvent`, guardado para auditoria e reprocessamento).
 - O job lê `order/get_order_detail`, faz **upsert** de `Sale` por `external_ref=order_sn`, mapeia itens por `external_model_id`/`external_item_id` → `variant`, e aplica a transição:
   - status da Shopee ∈ `decrement_statuses` (padrão: `READY_TO_SHIP`, `PROCESSED`, `SHIPPED`, `COMPLETED`) e venda ainda não confirmada ⇒ **CONFIRMED + baixa**;
-  - status `CANCELLED` e venda confirmada ⇒ **CANCELLED + estorno**;
+  - status `CANCELLED` e venda confirmada ⇒ **CANCELLED + estorno**, se o pedido nunca passou por `SHIPPED`/`COMPLETED`; se já tinha sido enviado, **CANCELLED sem estorno** e alerta de devolução (§6.5);
   - `UNPAID` ⇒ fica PENDING (Pix e boleto podem nunca ser pagos);
   - qualquer outro ⇒ só atualiza `external_status`.
 - **Reconciliação**: a cada 15 min um job chama `order/get_order_list` por `update_time` desde a última sincronização e aplica a mesma lógica, para cobrir webhooks perdidos. A idempotência é por `order_sn` + estado da venda; reprocessar nunca dá baixa dupla.
@@ -288,7 +290,7 @@ O dono já vende na Shopee, então a primeira coisa útil após conectar é **im
 
 ### 8.5 Sincronização de estoque e preço
 
-- Sempre que a **quantidade possível** de uma variação muda (venda, compra, ajuste, ficha editada), um job com *debounce* de alguns segundos recalcula e chama `update_stock` para cada `ListingVariant` ativo com `sync_stock=true`, enviando `min(possível − margem_segurança, teto)`. Jobs iguais na fila são colapsados por variação.
+- Sempre que a **quantidade possível** de uma variação muda (venda, compra, ajuste, ficha editada), um job com *debounce* de alguns segundos recalcula e chama `update_stock` para cada `ListingVariant` ativo com `sync_stock=true`, enviando `max(0, min(possível − margem_segurança, teto))` (§6.3). Jobs iguais na fila são colapsados por variação.
 - Preço **nunca** é enviado sozinho. Na tela do precificador há o botão "Atualizar preço na Shopee" por anúncio ou em lote, que chama `update_price` com o preço praticado do canal.
 
 ### 8.6 Criação de anúncios: individual, com modelos, em massa
@@ -319,7 +321,7 @@ O que torna isto "mais simples que a Shopee" são três coisas: tudo já vem **p
 
 Menu: **Início** · Insumos · Compras · Produtos · Precificador · Vendas · Vitrine · Shopee · Configurações.
 
-- **Início:** insumos abaixo do mínimo (com "quanto comprar" para voltar ao mínimo), vendas pendentes de mapeamento, pedidos Shopee a enviar, falhas de sincronização, vendas dos últimos 7 dias.
+- **Início:** insumos abaixo do mínimo (com "quanto comprar" para voltar ao mínimo), vendas pendentes de mapeamento, pedidos Shopee a enviar, falhas de sincronização, alertas de devolução, vendas dos últimos 7 dias. Os mesmos alertas podem sair por **Telegram** (bot gratuito, opcional, fase 6) como resumo diário e aviso imediato de insumo abaixo do mínimo, porque um aviso que só aparece quando se abre o painel repete o problema atual de "acabou sem avisar".
 - **Insumos:** lista com saldo, mínimo, custo médio, "dias de cobertura" (saldo ÷ consumo médio diário dos últimos 30 dias); ações rápidas: entrada, ajuste, perda; histórico de movimentos por insumo.
 - **Produtos:** lista com quantidade possível por variação, preço por canal, situação na vitrine e na Shopee; edição com abas *Dados*, *Fotos*, *Variações*, *Ficha de materiais*, *Canais*.
 - **Precificador:** produto/variação à esquerda com o detalhamento do custo; à direita uma linha por canal:
@@ -357,7 +359,7 @@ Interface em pt-BR, responsiva (celular funciona para registrar venda e entrada;
 ## 11. Infra e deploy na VPS
 
 - Ubuntu LTS com Docker Engine + Compose plugin; DNS A/AAAA do domínio apontando para a VPS.
-- `infra/docker-compose.yml`: `caddy` (TLS automático, proxy `/api/*` → `api:3000`, resto → `web:3000`, `/uploads/*` servido direto do volume), `api` (`APP_ROLE=all`), `web`, `postgres:16` (volume `pgdata`), `redis:7` (AOF, volume), `backup` (cron com `pg_dump` às 03:00, retenção de 14 dias em `/data/backups`, script de restauração documentado). Todos com `restart: unless-stopped` e healthchecks; `api` roda as migrações do Prisma na inicialização.
+- `infra/docker-compose.yml`: `caddy` (TLS automático, proxy `/api/*` → `api:3000`, resto → `web:3000`, `/uploads/*` servido direto do volume), `api` (`APP_ROLE=all`), `web`, `postgres:16` (volume `pgdata`), `redis:7` (AOF, volume), `backup` (cron às 03:00: `pg_dump` mais um tar de `/data/uploads`, retenção de 14 dias em `/data/backups`, e **cópia externa via rclone** para um destino definido por variáveis de ambiente: Google Drive, Backblaze B2, S3 compatível ou SFTP para o computador do dono; script de restauração documentado). Um backup só no disco da VPS não protege contra perda do disco, por isso a cópia externa é configurada na fase 0, antes de haver dados reais; sem destino configurado o sistema avisa no painel. Todos com `restart: unless-stopped` e healthchecks; `api` roda as migrações do Prisma na inicialização.
 - Volumes: `pgdata`, `redisdata`, `uploads`, `backups`, `caddy_data`.
 - Atualização: `git pull && docker compose -f infra/docker-compose.yml up -d --build` via `infra/deploy.sh`. CI publica imagens no GHCR como opção para quem não quiser buildar na VPS (fase posterior).
 - `infra/docker-compose.dev.yml`: Postgres, Redis e o simulador da Shopee; API e web rodam no host com hot reload.
@@ -385,13 +387,13 @@ Cada fase termina com algo usável e com deploy na VPS. A ordem prioriza a dor d
 
 | Fase | Entrega | Valor para o dono |
 |---|---|---|
-| 0. Fundação | Monorepo, Docker dev e prod, Caddy, CI, licença, README, login, layout do painel, `health` | Sistema no ar no domínio, mesmo que vazio |
-| 1. Estoque | Insumos, movimentações, compras, produtos, variações, ficha de materiais, quantidade possível, alertas de mínimo | Para de "sofrer com estoque": sabe o que tem e o que falta |
-| 2. Preço e vendas | Configurações de custo, canais com faixas, precificador, preço por canal, venda manual com baixa, importação de pedidos da Shopee por planilha, Início com alertas | Preço certo em todo canal; baixa automática já funciona, mesmo sem API |
+| 0. Fundação | Monorepo, Docker dev e prod, Caddy, CI, licença, README, login, layout do painel, `health`, backup com cópia externa. Ação do dono: cadastro na Shopee Open Platform e credenciais de sandbox | Sistema no ar no domínio, mesmo que vazio; relógio da Shopee correndo |
+| 1. Estoque | Insumos, movimentações, compras, produtos, variações, ficha de materiais, quantidade possível, alertas de mínimo, contagem inicial, importação de insumos e produtos por planilha (CSV modelo) | Para de "sofrer com estoque": sabe o que tem e o que falta |
+| 2. Preço e vendas | Configurações de custo, canais com faixas, precificador, preço por canal, venda manual com baixa, importação de pedidos da Shopee por planilha com memória de mapeamento, pré-criação de produtos a partir do export de anúncios do Seller Centre (se o catálogo for grande), Início com alertas | Preço certo em todo canal; baixa automática já funciona, mesmo sem API |
 | 3. Vitrine | Páginas públicas, coleções, aparência, SEO básico, imagens otimizadas | Link para mandar a clientes |
 | 4. Shopee: pedidos | Cliente, conexão, importar/vincular anúncios, webhook + reconciliação, baixa automática, sincronização de estoque, simulador local, falhas de sincronização | O que vende na Shopee baixa sozinho; estoque no anúncio deixa de mentir |
 | 5. Shopee: anúncios | Caches de categoria/atributo/logística, modelos, assistente individual, publicação em massa com tabela de revisão, atualizar preço, exportar planilha | Anunciar vira minutos em vez de tarde inteira |
-| 6. Polimento | Backups testados, GHCR, docs de instalação para terceiros, seed demo, dias de cobertura, acessibilidade | Pronto para a comunidade instalar |
+| 6. Polimento | Restauração de backup testada, GHCR, docs de instalação para terceiros, seed demo, dias de cobertura, notificações por Telegram, acessibilidade | Pronto para a comunidade instalar |
 
 As fases 4 e 5 dependem da aprovação da Shopee para o teste real, mas não para o desenvolvimento (simulador + sandbox).
 
@@ -402,7 +404,9 @@ As fases 4 e 5 dependem da aprovação da Shopee para o teste real, mas não par
 - **BullMQ** sobre Redis para filas; **pino** para logs; **sharp** para imagens; **argon2** para senhas.
 - **Nuxt UI + Tailwind** no painel e na vitrine (tema da vitrine só com cor primária e logo).
 - REST JSON em `/api/v1` com OpenAPI gerado (Swagger) para a comunidade; sem GraphQL, sem WebSocket (progresso por polling).
-- Dinheiro em centavos inteiros; cálculo de quantidades com `decimal.js`; percentuais como fração decimal.
+- Valores finais em centavos inteiros e taxas unitárias com seis casas decimais de centavo; cálculo com `decimal.js`; percentuais como fração decimal.
+- Modo de estoque e estoque manual por variação; `sync_stock` nasce desligado em anúncios importados; estorno automático só em cancelamento antes do envio.
+- Alertas por Telegram (opcional) em vez de e-mail ou WhatsApp: não exige servidor de e-mail nem API paga.
 - Datas em UTC no banco; fuso de exibição `America/Sao_Paulo` configurável.
 - Fotos em volume local (`/data/uploads`); interface de armazenamento abstraída para permitir S3 compatível depois.
 - Taxas padrão iniciais da Shopee BR (vigência 2026-10-01, fontes de terceiros, **a confirmar na Central do Vendedor**): até R$ 79,99 → 20% + R$ 4,50; R$ 80,00–99,99 → 14% + R$ 16,00; R$ 100,00–199,99 → 14% + R$ 20,00; acima de R$ 200,00 → 14% + R$ 26,00; `extra_pct` 0 (programa de frete grátis já embutido nessas faixas; se não estiver, o usuário ajusta). Imposto padrão 0% até o usuário informar sua alíquota.
@@ -423,11 +427,22 @@ As fases 4 e 5 dependem da aprovação da Shopee para o teste real, mas não par
 | Shopee demora ou nega a aprovação do app | Fases 0–3 não dependem dela; plano B por planilhas; simulador local para desenvolver |
 | API ou taxas da Shopee mudam | Cliente fino e isolado; taxas em JSON versionado e editáveis no painel |
 | Estoque "mente" por erro humano | Movimentos imutáveis com autor e motivo; ajuste e contagem fáceis; saldo negativo visível |
-| VPS única cai ou perde disco | Backups diários com restauração documentada e testada na fase 6 |
+| VPS única cai ou perde disco | Backups diários (banco e fotos) com cópia externa via rclone desde a fase 0; restauração documentada e testada na fase 6 |
 | Vazamento de segredo no repo público | Só ambiente; `.env` ignorado; gitleaks no pre-commit e no CI |
 | Escopo cresce (NF-e, financeiro, outros marketplaces) | Não-objetivos explícitos; cada pedido novo passa por um design curto |
 
-## 18. Glossário
+## 18. Pendências do dono (o doc assume o padrão indicado até ele responder)
+
+| Pergunta | Por que importa | Padrão assumido |
+|---|---|---|
+| Licença: AGPL-3.0 ou MIT? | Define o arquivo `LICENSE` e o que terceiros podem fazer com o código | AGPL-3.0 |
+| A loja na Shopee tem Inscrição Estadual e razão social, e a conta de desenvolvedor já foi pedida? | Decide se as fases 4 e 5 são escopo firme e quando começam | Elegível; cadastro feito na fase 0 |
+| Os anúncios atuais têm "SKU do vendedor" preenchido por variação? Pode fornecer um export anonimizado de "Meus Pedidos" (e de produtos) do Seller Centre? | Define o esforço de vínculo inicial e o formato real das planilhas | SKU vazio na maioria; memória de mapeamento resolve; exports fornecidos antes da fase 2 |
+| Tamanho hoje: quantos insumos, produtos/variações, anúncios e pedidos por mês? | Decide se a importação por planilha de produtos entra na fase 1/2 ou fica para depois | Dezenas de produtos, não centenas; cadastro manual viável |
+| Destino da cópia externa do backup? | Credenciais e script do rclone | Google Drive do dono via rclone |
+| Aviso de estoque baixo só no painel ou também no Telegram? | Inclui ou não o notificador na fase 6 | Telegram opcional na fase 6 |
+
+## 19. Glossário
 
 - **Insumo / material:** o que se compra e se consome: filamento, imã, argola, folha de etiqueta, embalagem.
 - **Ficha de materiais:** lista do que uma unidade de produto consome (também chamada de BOM ou composição).
