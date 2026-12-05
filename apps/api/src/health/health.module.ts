@@ -1,4 +1,6 @@
 import { type DynamicModule, Module, type Type } from '@nestjs/common';
+import { ENV } from '../config/config.module.js';
+import type { Env } from '../config/env.js';
 import { HEALTH_INDICATORS, type HealthIndicator } from './health-indicator.js';
 import { HealthController } from './health.controller.js';
 import { HealthService } from './health.service.js';
@@ -23,7 +25,12 @@ export class HealthModule {
           useFactory: (...found: HealthIndicator[]) => found,
           inject: indicators,
         },
-        HealthService,
+        {
+          provide: HealthService,
+          useFactory: (found: HealthIndicator[], env: Env) =>
+            new HealthService(found, env.BACKUP_STATUS_PATH),
+          inject: [HEALTH_INDICATORS, ENV],
+        },
       ],
       exports: [HealthService],
     };

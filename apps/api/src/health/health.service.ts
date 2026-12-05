@@ -1,27 +1,32 @@
-import { Inject, Injectable } from '@nestjs/common';
-import { HEALTH_INDICATORS, type HealthIndicator, type HealthStatus } from './health-indicator.js';
+import type { HealthReport } from '@esteira/shared';
+import { readBackupStatus } from './backup-status.js';
+import { type HealthIndicator, type HealthStatus } from './health-indicator.js';
+
+export type { HealthReport };
 
 /** Tempo máximo de cada verificação. Estourou: conta como `down`. */
 export const HEALTH_CHECK_TIMEOUT_MS = 2000;
 
-export type HealthReport = {
-  status: 'ok' | 'degraded';
-  checks: Record<string, HealthStatus>;
-};
-
-@Injectable()
+/** Construído pelo HealthModule com os indicadores e o caminho do status.json (BACKUP_STATUS_PATH). */
 export class HealthService {
-  constructor(@Inject(HEALTH_INDICATORS) private readonly indicators: readonly HealthIndicator[]) {}
+  constructor(
+    private readonly indicators: readonly HealthIndicator[],
+    private readonly backupStatusPath: string,
+  ) {}
 
   async report(): Promise<HealthReport> {
-    const results = await Promise.all(
-      this.indicators.map(
-        async (indicator) => [indicator.name, await checkWithTimeout(indicator)] as const,
+    const [results, backup] = await Promise.all([
+      Promise.all(
+        this.indicators.map(
+          async (indicator) => [indicator.name, await checkWithTimeout(indicator)] as const,
+        ),
       ),
-    );
+      readBackupStatus(this.backupStatusPath, new Date()),
+    ]);
     const checks = Object.fromEntries(results);
+    // Backup atrasado ou com erro não derruba o health (não vira 503); o painel mostra o aviso.
     const status = results.every(([, state]) => state === 'up') ? 'ok' : 'degraded';
-    return { status, checks };
+    return { status, checks, backup };
   }
 }
 

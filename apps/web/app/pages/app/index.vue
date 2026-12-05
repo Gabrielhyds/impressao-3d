@@ -1,13 +1,11 @@
 <script setup lang="ts">
+import type { HealthReport } from '@esteira/shared';
+import type { CardState } from '~/utils/backup-card';
+
 definePageMeta({ layout: 'app' });
 useHead({ title: 'Início' });
 
-type HealthReport = {
-  status: 'ok' | 'degraded';
-  checks: Record<string, 'up' | 'down'>;
-  backup?: { status: string };
-};
-type Card = { title: string; state: 'ok' | 'down' | 'unknown' };
+type Card = { title: string; state: CardState; detail?: string };
 
 const api = useApi();
 const {
@@ -19,7 +17,7 @@ const {
   api<HealthReport>('/health', { ignoreResponseError: true }),
 );
 
-function fromCheck(value: 'up' | 'down' | undefined): Card['state'] {
+function fromCheck(value: 'up' | 'down' | undefined): CardState {
   if (value === undefined) return 'unknown';
   return value === 'up' ? 'ok' : 'down';
 }
@@ -31,20 +29,19 @@ const cards = computed<Card[]>(() => {
     { title: 'API', state: apiUp ? 'ok' : 'down' },
     { title: 'Banco de dados', state: fromCheck(report?.checks.postgres) },
     { title: 'Redis', state: fromCheck(report?.checks.redis) },
-    {
-      title: 'Backup',
-      state: report?.backup ? (report.backup.status === 'ok' ? 'ok' : 'down') : 'unknown',
-    },
+    { title: 'Backup', ...backupCard(report?.backup) },
   ];
 });
 
-const labels: Record<Card['state'], string> = {
+const labels: Record<CardState, string> = {
   ok: 'ok',
+  warn: 'atenção',
   down: 'fora do ar',
   unknown: 'sem informação',
 };
-const colors: Record<Card['state'], 'success' | 'error' | 'neutral'> = {
+const colors: Record<CardState, 'success' | 'warning' | 'error' | 'neutral'> = {
   ok: 'success',
+  warn: 'warning',
   down: 'error',
   unknown: 'neutral',
 };
@@ -70,6 +67,7 @@ const colors: Record<Card['state'], 'success' | 'error' | 'neutral'> = {
         <UBadge :color="colors[card.state]" variant="subtle" class="mt-2">
           {{ labels[card.state] }}
         </UBadge>
+        <p v-if="card.detail" class="mt-2 text-xs text-muted">{{ card.detail }}</p>
       </UCard>
     </div>
   </div>
