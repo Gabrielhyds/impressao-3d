@@ -3,6 +3,8 @@ import { LoggerModule } from 'nestjs-pino';
 import { ConfigModule, ENV } from './config/config.module.js';
 import type { Env } from './config/env.js';
 import { HealthModule } from './health/health.module.js';
+import { PrismaHealthIndicator } from './prisma/prisma.health.js';
+import { PrismaModule } from './prisma/prisma.module.js';
 
 @Module({
   imports: [
@@ -18,7 +20,8 @@ import { HealthModule } from './health/health.module.js';
         },
       }),
     }),
-    HealthModule.register(),
+    PrismaModule,
+    HealthModule.register({ imports: [PrismaModule], indicators: [PrismaHealthIndicator] }),
   ],
 })
 export class AppModule {}

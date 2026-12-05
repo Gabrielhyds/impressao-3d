@@ -6,3 +6,6 @@ packages:
 onlyBuiltDependencies:
   - lefthook
   - esbuild
+  - prisma
+  - '@prisma/client'
+  - '@prisma/engines'

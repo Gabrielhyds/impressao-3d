@@ -1,0 +1,38 @@
+# Postgres e Redis para desenvolvimento local com Docker.
+# Uso: docker compose -f infra/docker-compose.dev.yml up -d
+# Sem Docker, scripts/dev-services.sh faz o mesmo com binários locais.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: esteira
+      POSTGRES_PASSWORD: esteira
+      POSTGRES_DB: esteira
+    ports:
+      - '${PGPORT:-5432}:5432'
+    volumes:
+      - pgdata-dev:/var/lib/postgresql/data
+      # Cria também o banco esteira_test na primeira subida.
+      - ./dev/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U esteira -d esteira']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: ['redis-server', '--appendonly', 'yes']
+    ports:
+      - '${REDIS_PORT:-6379}:6379'
+    volumes:
+      - redisdata-dev:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata-dev:
+  redisdata-dev:
