@@ -225,7 +225,7 @@ git commit -m "feat(shared): schemas de autenticação e tipos de usuário"
 ### Task 3: API NestJS: esqueleto, validação de ambiente, logs e health
 
 **Files:**
-- Create: `apps/api/` (scaffold do Nest CLI), `apps/api/src/config/env.ts`, `apps/api/src/health/health.module.ts`, `apps/api/src/health/health.controller.ts`, `apps/api/src/health/health.service.ts`, `apps/api/src/health/health-indicator.ts`
+- Create: `apps/api/` (scaffold do Nest CLI), `apps/api/src/config/env.ts`, `apps/api/src/config/load-env-file.ts`, `apps/api/test/setup-env.ts`, `.env.test`, `apps/api/src/health/health.module.ts`, `apps/api/src/health/health.controller.ts`, `apps/api/src/health/health.service.ts`, `apps/api/src/health/health-indicator.ts`
 - Modify: `apps/api/src/main.ts`, `apps/api/src/app.module.ts`, `.env.example`
 - Test: `apps/api/src/config/env.spec.ts`, `apps/api/src/health/health.service.spec.ts`, `apps/api/test/health.e2e-spec.ts`
 
@@ -233,6 +233,8 @@ git commit -m "feat(shared): schemas de autenticação e tipos de usuário"
 - Produces:
   - `envSchema` (Zod) e `type Env` em `src/config/env.ts` com: `NODE_ENV: 'development'|'test'|'production'` (padrão `development`), `PORT` (número, padrão `3000`), `PUBLIC_URL` (URL), `DATABASE_URL` (começa com `postgres`), `REDIS_URL` (começa com `redis`), `SESSION_SECRET` (mín. 32 caracteres), `APP_ENCRYPTION_KEY` (exatamente 64 caracteres hexadecimais), `LOG_LEVEL` (padrão `info`), `BACKUP_STATUS_PATH` (padrão `/data/backups/status.json`), `LOGIN_RATE_LIMIT` (número, padrão `5`), `LOGIN_RATE_TTL_MS` (número, padrão `60000`), `ADMIN_EMAIL?`, `ADMIN_PASSWORD?`, `ADMIN_NAME?`.
   - `loadEnv(source: NodeJS.ProcessEnv = process.env): Env` — lança `Error` com mensagem começando em `Configuração inválida:` seguida das variáveis e motivos, uma por linha.
+  - `loadEnvFile(path = process.env.ENV_FILE ?? '.env'): void` em `src/config/load-env-file.ts`: chama `process.loadEnvFile(path)` (nativo do Node 22, sem dependência), ignora `ENOENT` (em produção as variáveis vêm do Compose e não há arquivo) e nunca sobrescreve variáveis já definidas no ambiente (comportamento nativo). É a primeira chamada de `src/main.ts` e do CLI da Task 7. O Node não carrega `.env` sozinho; sem isto `pnpm dev` falharia na validação.
+  - `.env.test` (commitado; só valores de teste): `NODE_ENV=test`, `PORT=3999`, `PUBLIC_URL=http://localhost:3000`, `DATABASE_URL=postgresql://esteira:esteira@localhost:5432/esteira_test`, `REDIS_URL=redis://localhost:6379/1`, `SESSION_SECRET` fixo com 32+ caracteres, `APP_ENCRYPTION_KEY` fixo com 64 hexadecimais, `LOGIN_RATE_LIMIT=1000` (o teste de 429 usa uma instância própria com limite 5), `BACKUP_STATUS_PATH=./test/fixtures/backup-status.json`. `test/setup-env.ts` chama `loadEnvFile('.env.test')` e entra em `setupFiles` do Jest unitário e do e2e.
   - `ENV` token de injeção (`provide: ENV, useValue: loadEnv()`) exportado por `ConfigModule` global em `src/config/config.module.ts`.
   - `interface HealthIndicator { readonly name: string; check(): Promise<'up' | 'down'> }` e token `HEALTH_INDICATORS` (multi-provider) em `src/health/health-indicator.ts`.
   - `HealthService.report(): Promise<HealthReport>` com `type HealthReport = { status: 'ok' | 'degraded'; checks: Record<string, 'up' | 'down'> }`; cada `check()` recebe timeout de 2000 ms e timeout conta como `down`.
@@ -292,6 +294,18 @@ describe('loadEnv', () => {
     expect(() => loadEnv({ ...base, SESSION_SECRET: 'curto' })).toThrow(/Configuração inválida:[\s\S]*SESSION_SECRET/);
   });
 });
+
+describe('loadEnvFile', () => {
+  it('ignora arquivo inexistente', () => {
+    expect(() => loadEnvFile('/nao/existe.env')).not.toThrow();
+  });
+  it('carrega o arquivo sem sobrescrever variáveis já definidas', () => {
+    // arquivo temporário com FOO_TESTE=1 e PORT=4000; process.env.PORT = '3001' antes da chamada
+    loadEnvFile(tmpFile);
+    expect(process.env.FOO_TESTE).toBe('1');
+    expect(process.env.PORT).toBe('3001');
+  });
+});
 ```
 
 - [ ] **Step 3: Rodar e ver falhar**
@@ -299,9 +313,9 @@ describe('loadEnv', () => {
 Run: `pnpm --filter api test:unit -- env`
 Expected: FAIL, `./env` não encontrado.
 
-- [ ] **Step 4: Implementar `src/config/env.ts` e `src/config/config.module.ts`**
+- [ ] **Step 4: Implementar `src/config/env.ts`, `src/config/load-env-file.ts`, `src/config/config.module.ts`, `.env.test` e `test/setup-env.ts`**
 
-Conforme Interfaces. `ADMIN_*` opcionais, sem validação além de string.
+Conforme Interfaces. `ADMIN_*` opcionais, sem validação além de string. Registrar `test/setup-env.ts` em `setupFiles` das duas configurações do Jest, para o e2e desta tarefa já encontrar um ambiente válido.
 
 - [ ] **Step 5: Teste do health que falha**
 
@@ -354,7 +368,7 @@ Adicionar, com um comentário por linha explicando: `NODE_ENV`, `PORT`, `PUBLIC_
 - [ ] **Step 8: Commit**
 
 ```bash
-git add apps/api .env.example pnpm-lock.yaml
+git add apps/api .env.example .env.test pnpm-lock.yaml
 git commit -m "feat(api): esqueleto NestJS com validação de ambiente, logs e health"
 ```
 
@@ -364,7 +378,7 @@ git commit -m "feat(api): esqueleto NestJS com validação de ambiente, logs e h
 
 **Files:**
 - Create: `apps/api/prisma/schema.prisma`, `apps/api/prisma/migrations/*_init_users/migration.sql`, `apps/api/src/prisma/prisma.module.ts`, `apps/api/src/prisma/prisma.service.ts`, `apps/api/src/prisma/prisma.health.ts`
-- Create: `scripts/dev-services.sh`, `infra/docker-compose.dev.yml`, `.env.test`, `apps/api/test/global-setup.ts`, `apps/api/test/test-app.ts`
+- Create: `scripts/dev-services.sh`, `infra/docker-compose.dev.yml`, `apps/api/test/global-setup.ts`, `apps/api/test/test-app.ts`
 - Modify: `apps/api/package.json`, `apps/api/test/jest-e2e.json`, `apps/api/src/app.module.ts`
 - Test: `apps/api/src/prisma/prisma.health.spec.ts`, `apps/api/test/health.e2e-spec.ts`
 
@@ -375,8 +389,7 @@ git commit -m "feat(api): esqueleto NestJS com validação de ambiente, logs e h
   - `PrismaHealthIndicator implements HealthIndicator` com `name = 'postgres'`, `check()` executa `SELECT 1`.
   - `scripts/dev-services.sh start|stop|status`: Postgres 16 como usuário `postgres` em `.local/pg` (porta `5432`, cria bancos `esteira` e `esteira_test` com usuário `esteira`/senha `esteira`) e Redis em `.local/redis` (porta `6379`, `appendonly yes`); portas sobrescritas por `PGPORT` e `REDIS_PORT`.
   - `infra/docker-compose.dev.yml`: `postgres:16-alpine` (usuário/senha/banco `esteira`, mais `esteira_test` criado por script em `infra/dev/init-test-db.sql`) e `redis:7-alpine`, mesmas portas.
-  - `.env.test`: `NODE_ENV=test`, `PORT=3999`, `PUBLIC_URL=http://localhost:3000`, `DATABASE_URL=postgresql://esteira:esteira@localhost:5432/esteira_test`, `REDIS_URL=redis://localhost:6379/1`, `SESSION_SECRET` e `APP_ENCRYPTION_KEY` de teste fixos, `BACKUP_STATUS_PATH=./test/fixtures/backup-status.json`, `LOGIN_RATE_LIMIT=1000` (o teste de 429 usa uma instância própria com limite 5).
-  - `test/global-setup.ts`: carrega `.env.test` e roda `prisma migrate deploy`.
+  - `test/global-setup.ts`: carrega `.env.test` (via `loadEnvFile`, Task 3) e roda `prisma migrate deploy` contra `DATABASE_URL`.
   - `test/test-app.ts`: `createTestApp(overrides?: { env?: Partial<Env> }): Promise<TestApp>` com `type TestApp = { app: INestApplication; prisma: PrismaService; agent: TestAgent; close(): Promise<void> }` (`agent = request.agent(app.getHttpServer())`, que guarda cookies entre chamadas) e `resetDb(prisma: PrismaService): Promise<void>` (`TRUNCATE "users" CASCADE`).
 
 - [ ] **Step 1: Serviços locais**
@@ -415,7 +428,7 @@ it('responde down quando a consulta falha', async () => {
 
 - [ ] **Step 5: Harness e2e e teste de health com banco**
 
-Criar `test/global-setup.ts`, `test/test-app.ts`, apontar `test/jest-e2e.json` para `globalSetup` e `setupFiles` que carregam `.env.test`. Atualizar `test/health.e2e-spec.ts` para usar `createTestApp()` e esperar `checks.postgres === 'up'` com status 200.
+Criar `test/global-setup.ts` e `test/test-app.ts`; apontar `test/jest-e2e.json` para `globalSetup` (o `setupFiles` com `test/setup-env.ts` já existe desde a Task 3). Atualizar `test/health.e2e-spec.ts` para usar `createTestApp()` e esperar `checks.postgres === 'up'` com status 200.
 
 Run: `pnpm --filter api test`
 Expected: PASS; o e2e mostra `postgres: 'up'`.
@@ -423,7 +436,7 @@ Expected: PASS; o e2e mostra `postgres: 'up'`.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add apps/api scripts infra/docker-compose.dev.yml infra/dev .env.test pnpm-lock.yaml
+git add apps/api scripts infra/docker-compose.dev.yml infra/dev pnpm-lock.yaml
 git commit -m "feat(api): Prisma 6 com modelo de usuário, serviços locais e harness e2e"
 ```
 
@@ -710,9 +723,10 @@ git commit -m "feat(api): gestão de usuários, administrador inicial e CLI"
   - `useApi()` → instância `$fetch.create({ baseURL: '/api/v1', credentials: 'include' })`.
   - `useAuth()` → `{ user: Ref<UserDto | null>; status: Ref<'unknown' | 'authenticated' | 'anonymous'>; fetchMe(): Promise<void>; login(input: LoginInput): Promise<void>; logout(): Promise<void> }` com estado em `useState('auth')`; `login` lança `Error('E-mail ou senha inválidos')` em 401.
   - `resolveAuthRedirect(path: string, isAuthenticated: boolean): string | null` em `app/utils/auth-redirect.ts`: `/app/**` sem autenticação → `/app/login?redirect=<path codificado>`; `/app/login` autenticado → `/app`; `/app/login` sem autenticação → `null`; fora de `/app` → `null`.
+  - `safeRedirectTarget(value: string | string[] | null | undefined): string` no mesmo arquivo: devolve `value` só quando é um caminho relativo dentro do painel (começa com `/app` seguido de fim de string, `/` ou `?`, e não começa com `//`); em qualquer outro caso, inclusive URL absoluta, devolve `/app`. A página de login navega **somente** para o que `safeRedirectTarget` devolver, nunca para o valor bruto de `?redirect`, para a tela de login não virar redirecionamento aberto usável em phishing.
   - `auth.global.ts`: só age em caminhos que começam com `/app`; chama `fetchMe()` quando `status === 'unknown'`; aplica `resolveAuthRedirect`.
   - `LoginForm.vue`: `UForm` com `:schema="LoginSchema"`, campos "E-mail" e "Senha", botão "Entrar"; emite `submit` com `LoginInput` validado; prop `error?: string` exibida acima do botão.
-  - Páginas: `/app/login` (usa `LoginForm`, chama `login`, redireciona para `?redirect` ou `/app`); `/app` ("Início", cards "API", "Banco de dados", "Redis", "Backup" a partir de `GET /health`, mostrando "ok"/"fora do ar"); layout `app` com barra lateral (itens "Início" e "Configurações"), nome do negócio no topo, menu do usuário com "Sair"; `/` (layout `default`): nome do negócio e "Vitrine em breve".
+  - Páginas: `/app/login` (usa `LoginForm`, chama `login`, redireciona para `safeRedirectTarget(route.query.redirect)`); `/app` ("Início", cards "API", "Banco de dados", "Redis", "Backup" a partir de `GET /health`, mostrando "ok"/"fora do ar"); layout `app` com barra lateral (itens "Início" e "Configurações"), nome do negócio no topo, menu do usuário com "Sair"; `/` (layout `default`): nome do negócio e "Vitrine em breve".
   - Scripts em `apps/web/package.json`: `dev` (`nuxt dev`), `build`, `typecheck` (`nuxt typecheck`), `test` (`vitest run`), `e2e` (`playwright test --trace off`), `lint` (`eslint .`).
 
 - [ ] **Step 1: Scaffold manual**
@@ -732,6 +746,15 @@ describe('resolveAuthRedirect', () => {
   it('deixa a página de login para quem não está autenticado', () => expect(resolveAuthRedirect('/app/login', false)).toBeNull());
   it('manda autenticado que abre o login para o Início', () => expect(resolveAuthRedirect('/app/login', true)).toBe('/app'));
   it('deixa autenticado navegar no painel', () => expect(resolveAuthRedirect('/app/produtos', true)).toBeNull());
+});
+
+describe('safeRedirectTarget', () => {
+  it('aceita caminho dentro do painel', () => expect(safeRedirectTarget('/app/produtos?pagina=2')).toBe('/app/produtos?pagina=2'));
+  it('recusa URL absoluta', () => expect(safeRedirectTarget('https://atacante.exemplo')).toBe('/app'));
+  it('recusa caminho começando com duas barras', () => expect(safeRedirectTarget('//atacante.exemplo')).toBe('/app'));
+  it('recusa caminho fora do painel', () => expect(safeRedirectTarget('/produtos')).toBe('/app'));
+  it('recusa prefixo parecido', () => expect(safeRedirectTarget('/application')).toBe('/app'));
+  it('usa o Início quando não há valor', () => expect(safeRedirectTarget(undefined)).toBe('/app'));
 });
 ```
 
@@ -856,7 +879,7 @@ git commit -m "feat(web): página de usuários com criação e edição"
 - Produces:
   - `apps/api/Dockerfile`: base `node:22-bookworm-slim`, pnpm via `corepack prepare pnpm@10.28.0 --activate`, estágio `build` (instala o workspace, constrói `@esteira/shared` e `api`, roda `prisma generate`), estágio final com `pnpm install --prod --frozen-lockfile --filter api...`, `dist/`, `prisma/` e `node_modules`; usuário não-root `node`; `CMD ["./docker-entrypoint.sh"]`; `docker-entrypoint.sh` roda `pnpm exec prisma migrate deploy` e depois `exec node dist/main.js`. `prisma` precisa estar em `dependencies` (não `devDependencies`) de `apps/api` para o entrypoint funcionar.
   - `apps/web/Dockerfile`: mesmo padrão; final executa `node .output/server/index.mjs` com `PORT=3000`, `HOST=0.0.0.0`.
-  - `infra/docker-compose.yml` (serviços e volumes): `caddy` (`caddy:2`, portas 80/443, `Caddyfile` montado, volumes `caddy_data`, `caddy_config`, `uploads:/data/uploads:ro`), `api` (build contexto `..`, `dockerfile apps/api/Dockerfile`, `env_file: ../.env`, volumes `uploads:/data/uploads`, `backups:/data/backups:ro`, `depends_on` postgres e redis saudáveis), `web` (build contexto `..`, `dockerfile apps/web/Dockerfile`, `env_file: ../.env`), `postgres` (`postgres:16-alpine`, `POSTGRES_USER=esteira`, `POSTGRES_PASSWORD=${POSTGRES_PASSWORD}`, `POSTGRES_DB=esteira`, volume `pgdata`, healthcheck `pg_isready -U esteira`), `redis` (`redis:7-alpine`, `--appendonly yes`, volume `redisdata`, healthcheck `redis-cli ping`), `backup` (build `./backup`, criado na Task 11; incluir já a definição com `env_file: ../.env`, volumes `backups:/data/backups`, `uploads:/data/uploads:ro`). Todos com `restart: unless-stopped`. `DATABASE_URL` no `.env` de produção aponta para `postgres:5432` e `REDIS_URL` para `redis:6379`.
+  - `infra/docker-compose.yml` (serviços e volumes): `caddy` (`caddy:2`, portas 80/443, `Caddyfile` montado, volumes `caddy_data`, `caddy_config`, `uploads:/data/uploads:ro`), `api` (build contexto `..`, `dockerfile apps/api/Dockerfile`, `env_file: ../.env`, volumes `uploads:/data/uploads`, `backups:/data/backups:ro`, `depends_on` postgres e redis saudáveis), `web` (build contexto `..`, `dockerfile apps/web/Dockerfile`, `env_file: ../.env`), `postgres` (`postgres:16-alpine`, `POSTGRES_USER=esteira`, `POSTGRES_PASSWORD=${POSTGRES_PASSWORD}`, `POSTGRES_DB=esteira`, volume `pgdata`, healthcheck `pg_isready -U esteira`), `redis` (`redis:7-alpine`, `--appendonly yes`, volume `redisdata`, healthcheck `redis-cli ping`), `backup` (build `./backup`, criado na Task 11; incluir já a definição com `env_file: ../.env`, volumes `backups:/data/backups`, `uploads:/data/uploads:ro` e `rclone_config:/root/.config/rclone`, para a configuração do rclone sobreviver a um `up -d --build`). Volumes declarados: `pgdata`, `redisdata`, `uploads`, `backups`, `caddy_data`, `caddy_config`, `rclone_config`. Todos os serviços com `restart: unless-stopped`. `DATABASE_URL` no `.env` de produção aponta para `postgres:5432` e `REDIS_URL` para `redis:6379`.
   - `infra/Caddyfile`:
     ```
     {$DOMAIN} {
@@ -904,7 +927,7 @@ git commit -m "feat(infra): imagens Docker, Caddy com HTTPS, Compose de produç�
   - `infra/backup/Dockerfile`: `alpine:3.20` com `postgresql16-client`, `rclone`, `bash`, `tzdata`; `crontab` com `0 3 * * * /backup.sh >> /proc/1/fd/1 2>&1`; `CMD ["crond", "-f", "-l", "2"]`.
   - `readBackupStatus(path: string, now: Date): Promise<BackupStatus>` em `src/health/backup-status.ts`, com `type BackupStatus = { status: 'ok' | 'stale' | 'error' | 'unknown'; lastSuccessAt: string | null; externalCopyConfigured: boolean; lastError: string | null }`: arquivo ausente ou ilegível → `unknown`; `lastError` preenchido → `error`; `lastSuccessAt` com mais de 36 h → `stale`; senão `ok`.
   - `HealthService` passa a ser construído como `new HealthService(indicators: HealthIndicator[], backupStatusPath: string)` (o caminho vem de `env.BACKUP_STATUS_PATH`); `HealthReport` ganha `backup: BackupStatus`. `backup` não altera `status` (o `health` não vira 503 por backup atrasado), mas o painel mostra o aviso. Os testes unitários da Task 3 passam a usar `toMatchObject` e um caminho inexistente (`backup.status === 'unknown'`).
-  - `docs/operacao.md`: subir, atualizar (`infra/deploy.sh`), ver logs, configurar `rclone config` para Google Drive dentro do container `backup` (volume `caddy`-independente `rclone_config:/root/.config/rclone`), restaurar com `restore.sh`, e testar a restauração num banco vazio.
+  - `docs/operacao.md`: subir, atualizar (`infra/deploy.sh`), ver logs, configurar `rclone config` para Google Drive dentro do container `backup` (`docker compose -f infra/docker-compose.yml exec backup rclone config`), com a configuração persistida no volume `rclone_config` declarado na Task 10, restaurar com `restore.sh`, e testar a restauração num banco vazio.
 
 - [ ] **Step 1: Teste de `readBackupStatus` que falha**
 
@@ -981,7 +1004,7 @@ Expected: os três jobs concluem com `success`. Se algum falhar, corrigir a caus
 
 **Interfaces:**
 - Produces:
-  - `README.md` com: o que é (já existe), estado atual ("fase 0: fundação; roadmap no design"), "Rodar localmente" (duas opções de serviços: `docker compose -f infra/docker-compose.dev.yml up -d` ou `scripts/dev-services.sh start`; depois `cp .env.example .env`, preencher, `pnpm install`, `pnpm --filter api db:deploy`, `pnpm dev`, abrir `http://localhost:3000/app`, criar o primeiro administrador por `ADMIN_*` ou pelo CLI), link para `docs/instalacao-vps.md`, `docs/operacao.md`, `docs/guia-shopee.md`, `CONTRIBUTING.md`, licença.
+  - `README.md` com: o que é (já existe), estado atual ("fase 0: fundação; roadmap no design"), "Rodar localmente" (duas opções de serviços: `docker compose -f infra/docker-compose.dev.yml up -d` ou `scripts/dev-services.sh start`; depois `cp .env.example .env`, preencher, `pnpm install`, `pnpm --filter api db:deploy`, `pnpm dev` (a API e o CLI carregam o `.env` sozinhos, Task 3; o Prisma CLI também lê `.env`), abrir `http://localhost:3000/app`, criar o primeiro administrador por `ADMIN_*` ou pelo CLI), link para `docs/instalacao-vps.md`, `docs/operacao.md`, `docs/guia-shopee.md`, `CONTRIBUTING.md`, licença.
   - `docs/instalacao-vps.md`: Ubuntu LTS na Hostinger, instalar Docker Engine + Compose plugin, apontar DNS A/AAAA do domínio, clonar o repositório, criar `.env` a partir do exemplo (como gerar `SESSION_SECRET` e `APP_ENCRYPTION_KEY`, `DOMAIN`, `ACME_EMAIL`, `POSTGRES_PASSWORD`, `ADMIN_*`), `infra/deploy.sh`, verificar `https://<dominio>/api/v1/health`, configurar rclone para a cópia externa (remete a `docs/operacao.md`).
   - `docs/guia-shopee.md`: checklist para o dono fazer já: criar login na Shopee Open Platform (open.shopee.com), pedir conta de desenvolvedor tipo vendedor (CNPJ ativo, Inscrição Estadual, razão social, uma venda nos últimos 30 dias), criar app API v2, anotar `partner_id`/`partner_key` de **sandbox** e loja de teste, registrar as URLs que o sistema vai usar quando a fase 4 chegar (`https://<dominio>/api/v1/shopee/callback` e `https://<dominio>/api/v1/webhooks/shopee`), e guardar as credenciais fora do repositório. Deixar claro que o código da integração só chega nas fases 4 e 5.
   - `test/env-example.spec.ts`: lê `.env.example`, extrai as chaves (`^[A-Z0-9_]+=`) e verifica que todas as chaves de `envSchema` (`Object.keys(envSchema.shape)`) estão presentes, para a documentação não ficar atrás do código.
