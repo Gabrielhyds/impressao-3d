@@ -1,0 +1,13 @@
+pre-commit:
+  parallel: false
+  commands:
+    gitleaks:
+      run: |
+        if command -v gitleaks >/dev/null 2>&1; then
+          gitleaks git --pre-commit --staged --redact
+        else
+          echo "gitleaks não instalado; o CI vai verificar"
+        fi
+    prettier:
+      glob: '*.{ts,vue,js,mjs,json,md,yml,yaml}'
+      run: pnpm exec prettier --check {staged_files}

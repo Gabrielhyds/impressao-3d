@@ -1,0 +1,7 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Dependências cujos scripts de instalação podem rodar (pnpm 10 bloqueia o resto).
+onlyBuiltDependencies:
+  - lefthook

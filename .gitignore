@@ -1,0 +1,11 @@
+node_modules
+dist
+.output
+.nuxt
+.local
+coverage
+.superpowers
+.env
+.env.*
+!.env.example
+!.env.test
