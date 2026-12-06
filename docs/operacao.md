@@ -13,7 +13,8 @@ Todos os comandos abaixo rodam em `/opt/esteira` (ou `~/esteira`), onde o instal
   ou, em `/opt/esteira`, `docker compose pull && docker compose up -d`. A API aplica as migrações
   pendentes do banco sozinha ao subir. Nada é apagado.
 - **Estado dos serviços:** `docker compose ps`. A coluna de saúde da API vem de `GET /api/v1/health`.
-  O serviço `init` aparece como `Exited (0)`: ele só gera a configuração na primeira subida e sai.
+  O serviço `init` só aparece em `docker compose ps -a`, como `Exited (0)`: ele gera a configuração
+  na primeira subida e sai.
 - **Logs:** `docker compose logs -f api` (ou `web`, `caddy`, `postgres`, `redis`, `backup`).
 - **Reiniciar um serviço:** `docker compose restart api`.
 - **Parar tudo:** `docker compose down` (os dados ficam nos volumes; `down -v` apagaria tudo,

@@ -57,6 +57,10 @@ curl -fsSL https://raw.githubusercontent.com/Gabrielhyds/impressao-3d/main/infra
 Sem domínio (só o IP da VPS), passe `http://IP-DA-VPS`: funciona, mas sem HTTPS. Quando tiver o
 domínio, rode o comando de novo com ele.
 
+O endereço é só o esquema e o nome: `https://meusite.com.br` ou `http://IP-DA-VPS`. Nada de
+`/loja`, de porta (`:8443`) nem de `?`: o Caddy serve o site exatamente nesse endereço, e o script
+recusa qualquer outra forma antes de mexer em algo.
+
 O que o comando faz:
 
 1. confere que o Docker está instalado (se não estiver, diz como instalar e para);
@@ -68,7 +72,8 @@ O que o comando faz:
    tudo: Caddy (HTTPS automático), API, painel, PostgreSQL, Redis e backup diário;
 5. na primeira subida, o serviço `init` gera os segredos (chave da sessão, chave de cifra e senha do
    banco) num volume do Docker, com permissões restritas. Ninguém precisa criá-los nem vê-los;
-6. espera a API ficar saudável e imprime o endereço para abrir.
+6. espera a API ficar saudável, confere pela porta 80 que o Caddy responde para esse endereço e
+   imprime o endereço para abrir.
 
 Leva alguns minutos, quase todos baixando as imagens. Ao final aparece:
 
@@ -152,3 +157,69 @@ Para prender o sistema numa versão específica, ponha `ESTEIRA_TAG=sha-<7 carac
   minuto depois e veja se a API já está `healthy`.
 - **Login dá "Origem não permitida":** o endereço no navegador é diferente do `PUBLIC_URL` do
   `.env`. Rode o comando de instalação de novo com o endereço certo.
+- **`Não consegui baixar as imagens` com `denied` ou `unauthorized`:** o GitHub cria os pacotes do
+  GHCR como privados na primeira publicação, e a VPS baixa sem login. Quem mantém o repositório
+  precisa torná-los públicos uma vez (veja "Publicar as imagens" no [CONTRIBUTING](../CONTRIBUTING.md));
+  depois, rode o comando de instalação de novo.
+- **`Em /opt/esteira há a instalação antiga`:** o diretório tem o clone do repositório da fase 0.
+  Siga a seção 10.
+
+## 10. Vindo da instalação anterior (clone do repositório)
+
+A fase 0 instalava clonando o repositório em `/opt/esteira`, com `infra/docker-compose.yml`, um
+`.env` cheio de segredos e volumes chamados `infra_*`. O comando novo não atualiza por cima: o
+banco antigo tem a senha do `.env` antigo, e o novo gera a sua própria. A migração leva os dados por
+backup e restauração; os usuários continuam os mesmos (todo mundo entra de novo, porque as sessões
+não vão junto). Enquanto isso o site fica fora do ar; uns dez minutos.
+
+1. Na instalação antiga, faça um backup agora e anote o nome do dump:
+
+   ```bash
+   cd /opt/esteira
+   docker compose -f infra/docker-compose.yml --env-file .env exec backup /backup.sh
+   docker compose -f infra/docker-compose.yml --env-file .env exec backup ls -lh /data/backups
+   ```
+
+2. Pare a instalação antiga (os volumes ficam) e tire o clone do caminho:
+
+   ```bash
+   docker compose -f infra/docker-compose.yml --env-file .env down
+   cd / && mv /opt/esteira /opt/esteira-antigo
+   ```
+
+3. Rode o comando da seção 4 com o seu endereço e espere o `Pronto`. Não precisa criar o
+   administrador: a conta antiga vem com o banco.
+
+4. Copie os backups e os uploads dos volumes antigos para os novos:
+
+   ```bash
+   docker run --rm -v infra_backups:/de:ro -v esteira_backups:/para alpine sh -c 'cp -a /de/. /para/'
+   docker run --rm -v infra_uploads:/de:ro -v esteira_uploads:/para alpine sh -c 'cp -a /de/. /para/'
+   ```
+
+5. Restaure o banco a partir do dump anotado e reinicie a API (ela aplica as migrações que a versão
+   nova possa ter):
+
+   ```bash
+   cd /opt/esteira
+   docker compose exec backup /restore.sh /data/backups/db-AAAAMMDD-HHMMSS.dump
+   docker compose restart api
+   ```
+
+6. Leve para o novo `/opt/esteira/.env` as opcionais que você usava no `.env` antigo
+   (`NUXT_PUBLIC_BUSINESS_NAME`, `TZ`, `BACKUP_RETENTION_DAYS`, `RCLONE_REMOTE`) e, se tinha cópia
+   externa, copie também o acesso do rclone; depois `docker compose up -d`:
+
+   ```bash
+   docker run --rm -v infra_rclone_config:/de:ro -v esteira_rclone_config:/para alpine sh -c 'cp -a /de/. /para/'
+   ```
+
+   Os outros segredos do `.env` antigo não são necessários: a senha do banco agora é a gerada, e a
+   fase 0 ainda não cifrava nada com a chave de cifra.
+
+7. Abra o site e entre com a sua conta de antes. Quando tudo estiver certo, apague o que sobrou:
+
+   ```bash
+   docker volume rm infra_pgdata infra_redisdata infra_uploads infra_backups infra_caddy_data infra_caddy_config infra_rclone_config
+   rm -rf /opt/esteira-antigo
+   ```
