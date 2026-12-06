@@ -6,11 +6,24 @@ Sistema de apoio para pequenos negócios de impressão 3D: controle de estoque d
 
 ## Estado do projeto
 
-Em construção. A **fase 0 (fundação)** está pronta: monorepo, login com sessão, painel com gestão de usuários, `health`, imagens Docker com Caddy (HTTPS automático), backup diário com cópia externa opcional e integração contínua. Estoque, precificador, vitrine e Shopee vêm nas fases seguintes.
+Em construção. A **fase 0 (fundação)** está pronta: monorepo, login com sessão, painel com gestão de usuários, `health`, instalação com um comando numa VPS só com Docker (imagens prontas, HTTPS automático, segredos gerados sozinhos, primeiro acesso pelo navegador), backup diário com cópia externa opcional e integração contínua. Estoque, precificador, vitrine e Shopee vêm nas fases seguintes.
 
 O desenho completo do sistema, com objetivos, modelo de dados, fórmulas do precificador, fluxos da Shopee e as fases de entrega, está em [docs/superpowers/specs/2026-12-05-esteira-3d-design.md](docs/superpowers/specs/2026-12-05-esteira-3d-design.md) (a tabela de fases fica na seção 14).
 
-## Rodar localmente
+## Rodar com Docker
+
+Numa máquina que só tem Docker (uma VPS, ou o seu computador), um comando sobe o sistema inteiro
+com imagens prontas; rodar de novo atualiza:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Gabrielhyds/impressao-3d/main/infra/install.sh | bash -s -- https://seu-dominio.com.br
+```
+
+Sem o endereço, sobe em `http://localhost`. Ao final, abra `/app` para criar o administrador. O
+passo a passo completo (servidor, Docker, domínio, primeiro acesso, backup) está em
+[docs/instalacao-vps.md](docs/instalacao-vps.md).
+
+## Desenvolver
 
 Você precisa de **Node.js 22.22 ou mais novo** (o arquivo `.nvmrc` diz a versão), do **pnpm 10** (`corepack enable` ativa a versão fixada em `package.json`) e de um **PostgreSQL 16** e um **Redis 7** rodando na sua máquina. Para os dois serviços há duas opções:
 
@@ -32,7 +45,7 @@ cd impressao-3d
 cp .env.example .env
 ```
 
-Abra o `.env` e preencha `SESSION_SECRET` (`openssl rand -base64 48`), `APP_ENCRYPTION_KEY` (`openssl rand -hex 32`) e os três `ADMIN_*` com o primeiro administrador. Os demais valores já apontam para os serviços locais. Então:
+Abra o `.env` e preencha `SESSION_SECRET` (`openssl rand -base64 48`) e `APP_ENCRYPTION_KEY` (`openssl rand -hex 32`). Os demais valores já apontam para os serviços locais. Então:
 
 ```bash
 pnpm install
@@ -40,7 +53,7 @@ pnpm --filter api db:deploy
 pnpm dev
 ```
 
-A API sobe em `http://localhost:3001` e o painel em `http://localhost:3000`. Abra [http://localhost:3000/app](http://localhost:3000/app) e entre com o e-mail e a senha de `ADMIN_*` (o usuário é criado na primeira subida da API, só se ainda não existir nenhum). Sem `ADMIN_*`, crie o administrador pela linha de comando:
+A API sobe em `http://localhost:3001` e o painel em `http://localhost:3000`. Abra [http://localhost:3000/app](http://localhost:3000/app): sem nenhum usuário, o painel mostra a tela de primeiro acesso para criar o administrador. Se preferir, preencha os três `ADMIN_*` no `.env` antes de subir a API, ou crie o administrador pela linha de comando:
 
 ```bash
 pnpm --filter api cli users create-admin --email ana@exemplo.com --name Ana --password 'senha-forte-1'
@@ -48,11 +61,11 @@ pnpm --filter api cli users create-admin --email ana@exemplo.com --name Ana --pa
 
 A API, o CLI e os scripts `db:migrate`/`db:deploy` leem o `.env` da raiz sozinhos (o Prisma chamado direto só lê um `.env` dentro de `apps/api/`).
 
-Outros comandos úteis: `pnpm test` (testes de tudo; os da API usam o banco `esteira_test`), `pnpm lint`, `pnpm typecheck`, `pnpm build`, e `pnpm --filter web e2e` (teste de navegador do painel, com a API e o painel já no ar).
+Outros comandos úteis: `pnpm test` (testes de tudo; os da API usam o banco `esteira_test`), `pnpm lint`, `pnpm typecheck`, `pnpm build`, e `pnpm --filter web e2e` (teste de navegador do painel, com a API e o painel já no ar). Para compilar as imagens Docker aqui em vez de baixá-las: `docker compose -f infra/docker-compose.yml -f infra/docker-compose.build.yml build`.
 
 ## Documentação
 
-- [Instalação na VPS](docs/instalacao-vps.md): servidor, Docker, domínio, `.env` e primeiro deploy.
+- [Instalação na VPS](docs/instalacao-vps.md): servidor, Docker, domínio, o comando único e o primeiro acesso.
 - [Operação](docs/operacao.md): atualizar, ver logs, backup, cópia externa no Google Drive e restauração.
 - [Guia da Shopee](docs/guia-shopee.md): o que pedir à Shopee desde já para a integração das fases 4 e 5.
 - [Contribuindo](CONTRIBUTING.md) e [segurança](SECURITY.md).
