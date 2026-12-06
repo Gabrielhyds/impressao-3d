@@ -9,6 +9,7 @@ import { PrismaHealthIndicator } from './prisma/prisma.health.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { RedisHealthIndicator } from './redis/redis.health.js';
 import { RedisModule } from './redis/redis.module.js';
+import { SetupModule } from './setup/setup.module.js';
 
 @Module({
   imports: [
@@ -35,6 +36,7 @@ import { RedisModule } from './redis/redis.module.js';
     PrismaModule,
     RedisModule,
     AuthModule,
+    SetupModule,
     HealthModule.register({
       imports: [PrismaModule, RedisModule],
       indicators: [PrismaHealthIndicator, RedisHealthIndicator],

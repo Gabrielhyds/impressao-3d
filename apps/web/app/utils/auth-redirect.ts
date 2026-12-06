@@ -1,5 +1,6 @@
 const PANEL_PREFIX = '/app';
 const LOGIN_PATH = '/app/login';
+export const SETUP_PATH = '/app/primeiro-acesso';
 
 /** `/app`, `/app/...` ou `/app?...`; nunca `/application`. */
 function isPanelPath(path: string): boolean {
@@ -14,13 +15,25 @@ function isLoginPath(path: string): boolean {
   return path === LOGIN_PATH || path.startsWith(`${LOGIN_PATH}?`);
 }
 
+function isSetupPath(path: string): boolean {
+  return path === SETUP_PATH || path.startsWith(`${SETUP_PATH}?`);
+}
+
 /**
  * Para onde mandar quem abre `path`: `null` deixa seguir. Fora do painel nunca interfere.
- * Sem autenticação, o destino original vai em `?redirect=` para voltar depois do login.
+ * Enquanto o sistema não tem nenhum usuário (`setupNeeded`), o painel inteiro leva ao primeiro
+ * acesso; depois, essa tela leva ao login. Sem autenticação, o destino original vai em
+ * `?redirect=` para voltar depois do login.
  */
-export function resolveAuthRedirect(path: string, isAuthenticated: boolean): string | null {
+export function resolveAuthRedirect(
+  path: string,
+  isAuthenticated: boolean,
+  setupNeeded = false,
+): string | null {
   if (!isPanelPath(path)) return null;
-  if (isAuthenticated) return isLoginPath(path) ? PANEL_PREFIX : null;
+  if (isAuthenticated) return isLoginPath(path) || isSetupPath(path) ? PANEL_PREFIX : null;
+  if (setupNeeded) return isSetupPath(path) ? null : SETUP_PATH;
+  if (isSetupPath(path)) return LOGIN_PATH;
   if (isLoginPath(path)) return null;
   return `${LOGIN_PATH}?redirect=${encodeURIComponent(path)}`;
 }

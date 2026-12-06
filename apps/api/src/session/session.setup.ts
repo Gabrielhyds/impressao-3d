@@ -25,8 +25,9 @@ export function configureSession(app: INestApplication, env: Env, client: RedisC
       cookie: {
         httpOnly: true,
         sameSite: 'lax',
-        // Em produção o painel só existe em https; fora dela o Secure faria o navegador descartar o cookie.
-        secure: env.NODE_ENV === 'production',
+        // O endereço público decide: em https o navegador exige Secure; em http (instalação sem
+        // domínio, ou desenvolvimento) o Secure faria o navegador descartar o cookie.
+        secure: new URL(env.PUBLIC_URL).protocol === 'https:',
         maxAge: SESSION_MAX_AGE_MS,
         path: '/',
       },

@@ -165,7 +165,9 @@ describe('autenticação', () => {
   });
 
   it('em produção, atrás de proxy HTTPS, o cookie é Secure', async () => {
-    const prod = await createTestApp({ env: { NODE_ENV: 'production' } });
+    const prod = await createTestApp({
+      env: { NODE_ENV: 'production', PUBLIC_URL: 'https://painel.exemplo.com' },
+    });
     try {
       const res = await prod.agent
         .post('/api/v1/auth/login')
@@ -175,6 +177,25 @@ describe('autenticação', () => {
       expect(String(res.headers['set-cookie'])).toMatch(/Secure/);
     } finally {
       await prod.close();
+    }
+  });
+
+  it('em produção com PUBLIC_URL http (sem domínio), o cookie não é Secure e o login vale', async () => {
+    const local = await createTestApp({
+      env: { NODE_ENV: 'production', PUBLIC_URL: 'http://localhost' },
+    });
+    try {
+      const res = await local.agent
+        .post('/api/v1/auth/login')
+        .set('X-Forwarded-Proto', 'http')
+        .send({ email: 'ana@exemplo.com', password: 'senha-forte-1' })
+        .expect(200);
+      const cookie = String(res.headers['set-cookie']);
+      expect(cookie).toMatch(/esteira\.sid=/);
+      expect(cookie).not.toMatch(/Secure/);
+      await local.agent.get('/api/v1/auth/me').expect(200);
+    } finally {
+      await local.close();
     }
   });
 });
