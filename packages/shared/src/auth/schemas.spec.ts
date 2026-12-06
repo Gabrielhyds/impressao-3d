@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CreateUserSchema, LoginSchema, UpdateUserSchema } from './schemas';
+import { CreateUserSchema, LoginSchema, SetupSchema, UpdateUserSchema } from './schemas';
 
 describe('LoginSchema', () => {
   it('normaliza o e-mail com trim e minúsculas', () => {
@@ -38,5 +38,17 @@ describe('UpdateUserSchema', () => {
   it('aceita objeto vazio', () => expect(UpdateUserSchema.safeParse({}).success).toBe(true));
   it('rejeita campo desconhecido como email', () => {
     expect(UpdateUserSchema.safeParse({ email: 'x@y.com' }).success).toBe(false);
+  });
+});
+
+describe('SetupSchema', () => {
+  it('aceita nome, e-mail e senha, normaliza o e-mail e ignora role', () => {
+    const parsed = SetupSchema.parse({
+      name: 'Dona',
+      email: ' Dona@Exemplo.com ',
+      password: 'senha-forte-9',
+      role: 'OPERATOR',
+    });
+    expect(parsed).toEqual({ name: 'Dona', email: 'dona@exemplo.com', password: 'senha-forte-9' });
   });
 });

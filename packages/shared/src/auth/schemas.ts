@@ -40,6 +40,15 @@ export const CreateUserSchema = z.object({
 });
 export type CreateUserInput = z.infer<typeof CreateUserSchema>;
 
+/** Primeiro acesso: cria o administrador inicial. O perfil não se escolhe; é sempre ADMIN. */
+export const SetupSchema = CreateUserSchema.omit({ role: true });
+export type SetupInput = z.infer<typeof SetupSchema>;
+
+/** Resposta de GET /setup: se ainda falta criar o primeiro administrador. */
+export interface SetupStatus {
+  needed: boolean;
+}
+
 /** Atualização parcial de usuário. O e-mail não muda por aqui, por isso fica de fora. */
 export const UpdateUserSchema = z
   .object({
