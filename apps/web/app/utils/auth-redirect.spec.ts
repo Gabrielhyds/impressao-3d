@@ -49,3 +49,23 @@ describe('safeRedirectTarget', () => {
     expect(safeRedirectTarget(['/app/a', '/app/b'])).toBe('/app');
   });
 });
+
+describe('resolveAuthRedirect com primeiro acesso pendente', () => {
+  it('anônimo sem nenhum usuário vai para o primeiro acesso, de qualquer rota do painel', () => {
+    expect(resolveAuthRedirect('/app', false, true)).toBe('/app/primeiro-acesso');
+    expect(resolveAuthRedirect('/app/login', false, true)).toBe('/app/primeiro-acesso');
+    expect(resolveAuthRedirect('/app/configuracoes', false, true)).toBe('/app/primeiro-acesso');
+  });
+  it('a própria tela de primeiro acesso passa', () => {
+    expect(resolveAuthRedirect('/app/primeiro-acesso', false, true)).toBeNull();
+  });
+  it('com usuários, a tela de primeiro acesso manda para o login', () => {
+    expect(resolveAuthRedirect('/app/primeiro-acesso', false, false)).toBe('/app/login');
+  });
+  it('logado, a tela de primeiro acesso manda para o Início', () => {
+    expect(resolveAuthRedirect('/app/primeiro-acesso', true, false)).toBe('/app');
+  });
+  it('fora do painel nunca interfere', () => {
+    expect(resolveAuthRedirect('/', false, true)).toBeNull();
+  });
+});

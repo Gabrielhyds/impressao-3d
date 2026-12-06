@@ -1,4 +1,4 @@
-import type { CreateUserInput, UpdateUserInput, UserDto } from '@esteira/shared';
+import type { CreateUserInput, SetupInput, UpdateUserInput, UserDto } from '@esteira/shared';
 import {
   BadRequestException,
   ConflictException,
@@ -11,6 +11,8 @@ import { PrismaService } from '../prisma/prisma.service.js';
 
 const UNIQUE_VIOLATION = 'P2002';
 const RECORD_NOT_FOUND = 'P2025';
+const SERIALIZATION_FAILURE = 'P2034';
+const FIRST_ADMIN_EXISTS = 'O primeiro administrador já foi criado';
 
 function isPrismaError(error: unknown, code: string): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === code;
@@ -69,6 +71,35 @@ export class UsersService {
       }
       throw error;
     }
+  }
+
+  /**
+   * Primeiro acesso: cria o administrador inicial só enquanto não existe nenhum usuário.
+   * Transação serializável, para dois pedidos simultâneos não criarem dois administradores. Se o
+   * Postgres abortar um deles por conflito, a repetição já encontra o outro na contagem (409).
+   */
+  async createFirstAdmin(input: SetupInput): Promise<UserDto> {
+    const passwordHash = await this.passwords.hash(input.password);
+    const data = { name: input.name, email: input.email, passwordHash, role: 'ADMIN' as const };
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const user = await this.prisma.$transaction(
+          async (tx) => {
+            if ((await tx.user.count()) > 0) throw new ConflictException(FIRST_ADMIN_EXISTS);
+            return tx.user.create({ data });
+          },
+          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+        );
+        return this.toDto(user);
+      } catch (error) {
+        if (isPrismaError(error, SERIALIZATION_FAILURE) && attempt === 1) continue;
+        if (isPrismaError(error, SERIALIZATION_FAILURE) || isPrismaError(error, UNIQUE_VIOLATION)) {
+          throw new ConflictException(FIRST_ADMIN_EXISTS);
+        }
+        throw error;
+      }
+    }
+    throw new Error('inalcançável: a segunda tentativa sempre devolve ou lança');
   }
 
   /** `actor` é quem está editando: ninguém desativa a própria conta. */

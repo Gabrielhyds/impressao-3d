@@ -1,10 +1,8 @@
-# Entrada única do sistema: HTTPS automático (Let's Encrypt) e roteamento para a API e o painel.
-# DOMAIN e ACME_EMAIL vêm do .env pelo docker-compose.yml.
-{
-	email {$ACME_EMAIL}
-}
-
-{$DOMAIN} {
+# Entrada única do sistema. PUBLIC_URL vem do .env pelo docker-compose.yml:
+# - https://dominio: o Caddy emite e renova o certificado (Let's Encrypt) e redireciona HTTP → HTTPS;
+# - http://localhost (padrão) ou http://IP-da-VPS: HTTP puro, para instalação sem domínio.
+# Este arquivo vai embutido na imagem esteira-caddy (infra/caddy/Dockerfile).
+{$PUBLIC_URL:http://localhost} {
 	encode zstd gzip
 
 	header {

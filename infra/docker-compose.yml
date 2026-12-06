@@ -1,44 +1,64 @@
-# Produção: Caddy (HTTPS automático) na frente do painel (web) e da API, com PostgreSQL, Redis e o
-# container de backup. Lê o .env da raiz do repositório.
-# Uso, na raiz do repositório: docker compose -f infra/docker-compose.yml --env-file .env up -d --build
-# (infra/deploy.sh faz isso e mostra o estado dos serviços.)
+# Produção: só imagens prontas, publicadas no GHCR pelo CI; nada é compilado na VPS.
+# Ao lado deste arquivo fica um .env com PUBLIC_URL (ex.: PUBLIC_URL=https://loja.com.br), que define
+# domínio, HTTPS e cookie; sem ele o sistema sobe em http://localhost. Opcionais no mesmo .env:
+# ESTEIRA_TAG, NUXT_PUBLIC_BUSINESS_NAME, TZ, BACKUP_RETENTION_DAYS, RCLONE_REMOTE e ADMIN_*.
+# infra/install.sh baixa este arquivo, grava o .env e roda `docker compose up -d`.
+# Para compilar as imagens em vez de baixá-las: -f docker-compose.yml -f docker-compose.build.yml.
+# O nome fixo faz os volumes se chamarem esteira_* em qualquer diretório (e separa da fase 0, infra_*).
+name: esteira
 services:
+  # Primeira subida: gera os segredos (sessão, cifra, senha do banco) no volume config e termina.
+  # Nunca troca o que já existe; nas subidas seguintes só confere e sai.
+  init:
+    image: ghcr.io/gabrielhyds/esteira-api:${ESTEIRA_TAG:-latest}
+    # Root para deixar o secrets.env com dono node (uid 1000) e modo 600.
+    user: root
+    command: ['node', 'dist/cli/init-config.js']
+    restart: 'no'
+    volumes:
+      - config:/run/esteira
+
+  # Entrada única: HTTPS automático com PUBLIC_URL=https://dominio; HTTP puro em http://localhost.
   caddy:
-    image: caddy:2
+    image: ghcr.io/gabrielhyds/esteira-caddy:${ESTEIRA_TAG:-latest}
     restart: unless-stopped
     ports:
       - '80:80'
       - '443:443'
       - '443:443/udp'
     environment:
-      DOMAIN: ${DOMAIN}
-      ACME_EMAIL: ${ACME_EMAIL}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
       - uploads:/srv/uploads:ro
     depends_on:
-      - api
-      - web
+      api:
+        condition: service_started
+      web:
+        condition: service_started
 
   api:
-    build:
-      context: ..
-      dockerfile: apps/api/Dockerfile
+    image: ghcr.io/gabrielhyds/esteira-api:${ESTEIRA_TAG:-latest}
     restart: unless-stopped
-    # required: false só para `docker compose config` validar sem o .env; deploy.sh exige o arquivo.
-    env_file:
-      - path: ../.env
-        required: false
     environment:
-      # Fixos aqui, independentemente do que o .env diga: o Caddy fala com a API na porta 3000.
       NODE_ENV: production
+      # O Caddy fala com a API na porta 3000.
       PORT: '3000'
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
+      # Segredos e conexões vêm do arquivo gerado pelo init, não do ambiente.
+      ENV_FILE: /run/esteira/secrets.env
+      # Administrador inicial por variáveis: alternativa à tela de primeiro acesso do painel.
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_NAME: ${ADMIN_NAME:-}
     volumes:
+      - config:/run/esteira:ro
       - uploads:/data/uploads
       - backups:/data/backups:ro
     depends_on:
+      init:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:
@@ -55,11 +75,9 @@ services:
       start_period: 40s
 
   web:
-    build:
-      context: ..
-      dockerfile: apps/web/Dockerfile
+    image: ghcr.io/gabrielhyds/esteira-web:${ESTEIRA_TAG:-latest}
     restart: unless-stopped
-    # Só o que o Nuxt usa: o .env inteiro (segredos da API e do banco) fica fora deste container.
+    # Só o que o Nuxt usa: nenhum segredo chega a este container.
     environment:
       NODE_ENV: production
       PORT: '3000'
@@ -71,10 +89,15 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: esteira
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      # Senha gerada pelo init; o Postgres a lê do arquivo ao criar o banco, na primeira subida.
+      POSTGRES_PASSWORD_FILE: /run/esteira/postgres_password
       POSTGRES_DB: esteira
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - config:/run/esteira:ro
+    depends_on:
+      init:
+        condition: service_completed_successfully
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U esteira -d esteira']
       interval: 10s
@@ -95,24 +118,29 @@ services:
 
   # Backup diário do banco e dos uploads, com cópia externa via rclone (imagem em infra/backup).
   backup:
-    build: ./backup
+    image: ghcr.io/gabrielhyds/esteira-backup:${ESTEIRA_TAG:-latest}
     restart: unless-stopped
-    # Só o que o backup.sh usa: o .env inteiro (segredos de sessão e cifra) fica fora deste container.
+    # Só o que o backup.sh usa; a URL do banco vem do arquivo gerado pelo init.
     environment:
       TZ: ${TZ:-America/Sao_Paulo}
-      DATABASE_URL: ${DATABASE_URL:?defina DATABASE_URL no .env}
+      DATABASE_URL_FILE: /run/esteira/database_url
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
       RCLONE_REMOTE: ${RCLONE_REMOTE:-}
     volumes:
       - backups:/data/backups
       - uploads:/data/uploads:ro
-      # A configuração do rclone (rclone config) sobrevive a um `up -d --build`.
+      # A configuração do rclone (rclone config) sobrevive às atualizações.
       - rclone_config:/root/.config/rclone
+      - config:/run/esteira:ro
     depends_on:
+      init:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
 
 volumes:
+  # Segredos gerados na primeira subida. Faz parte dos dados: sem ele a API não acessa o pgdata.
+  config:
   pgdata:
   redisdata:
   uploads:

@@ -2,12 +2,17 @@
 # Backup diário: dump do PostgreSQL (pg_dump -Fc) e tar.gz dos uploads, retenção local e cópia
 # externa opcional via rclone. Escreve $BACKUP_DIR/status.json, que a API lê e mostra no health.
 #
-# Variáveis: DATABASE_URL (obrigatória), BACKUP_DIR (padrão /data/backups),
+# Variáveis: DATABASE_URL ou DATABASE_URL_FILE (uma das duas; no compose é o arquivo gerado
+# pelo serviço init), BACKUP_DIR (padrão /data/backups),
 # UPLOADS_DIR (padrão /data/uploads), BACKUP_RETENTION_DAYS (padrão 14) e
 # RCLONE_REMOTE (opcional, ex.: gdrive:esteira-backups).
 set -euo pipefail
 
-: "${DATABASE_URL:?DATABASE_URL não definida}"
+# No compose a URL vem do arquivo gerado pelo serviço init (DATABASE_URL_FILE), não do ambiente.
+if [ -z "${DATABASE_URL:-}" ] && [ -n "${DATABASE_URL_FILE:-}" ]; then
+  DATABASE_URL=$(cat "$DATABASE_URL_FILE")
+fi
+: "${DATABASE_URL:?defina DATABASE_URL ou DATABASE_URL_FILE}"
 BACKUP_DIR="${BACKUP_DIR:-/data/backups}"
 UPLOADS_DIR="${UPLOADS_DIR:-/data/uploads}"
 BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
