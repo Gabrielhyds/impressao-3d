@@ -163,6 +163,7 @@ jobs:
           tags: |
             ghcr.io/gabrielhyds/esteira-api:latest
             ghcr.io/gabrielhyds/esteira-api:${{ steps.meta.outputs.sha }}
+          labels: org.opencontainers.image.source=https://github.com/Gabrielhyds/impressao-3d
           cache-from: type=gha,scope=api
           cache-to: type=gha,mode=max,scope=api
       - name: Painel
@@ -175,6 +176,7 @@ jobs:
           tags: |
             ghcr.io/gabrielhyds/esteira-web:latest
             ghcr.io/gabrielhyds/esteira-web:${{ steps.meta.outputs.sha }}
+          labels: org.opencontainers.image.source=https://github.com/Gabrielhyds/impressao-3d
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web
       - name: Backup
@@ -186,6 +188,7 @@ jobs:
           tags: |
             ghcr.io/gabrielhyds/esteira-backup:latest
             ghcr.io/gabrielhyds/esteira-backup:${{ steps.meta.outputs.sha }}
+          labels: org.opencontainers.image.source=https://github.com/Gabrielhyds/impressao-3d
           cache-from: type=gha,scope=backup
           cache-to: type=gha,mode=max,scope=backup
       - name: Caddy
@@ -197,5 +200,6 @@ jobs:
           tags: |
             ghcr.io/gabrielhyds/esteira-caddy:latest
             ghcr.io/gabrielhyds/esteira-caddy:${{ steps.meta.outputs.sha }}
+          labels: org.opencontainers.image.source=https://github.com/Gabrielhyds/impressao-3d
           cache-from: type=gha,scope=caddy
           cache-to: type=gha,mode=max,scope=caddy
