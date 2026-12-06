@@ -24,7 +24,9 @@ describe('infra: contratos de produção', () => {
       .filter((line) => !line.trimStart().startsWith('#'))
       .join('\n');
     expect(commands).not.toMatch(/\b(pnpm|corepack)\b/);
-    expect(commands).toMatch(/node node_modules\/prisma\/build\/index\.js migrate deploy/);
+    expect(commands).toMatch(
+      /node \$\{ENV_FILE:\+--env-file-if-exists="\$ENV_FILE"\} node_modules\/prisma\/build\/index\.js migrate deploy/,
+    );
   });
 
   describe('docker-compose.yml', () => {
