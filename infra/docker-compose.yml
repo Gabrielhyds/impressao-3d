@@ -4,6 +4,8 @@
 # ESTEIRA_TAG, NUXT_PUBLIC_BUSINESS_NAME, TZ, BACKUP_RETENTION_DAYS, RCLONE_REMOTE e ADMIN_*.
 # infra/install.sh baixa este arquivo, grava o .env e roda `docker compose up -d`.
 # Para compilar as imagens em vez de baixá-las: -f docker-compose.yml -f docker-compose.build.yml.
+# O nome fixo faz os volumes se chamarem esteira_* em qualquer diretório (e separa da fase 0, infra_*).
+name: esteira
 services:
   # Primeira subida: gera os segredos (sessão, cifra, senha do banco) no volume config e termina.
   # Nunca troca o que já existe; nas subidas seguintes só confere e sai.

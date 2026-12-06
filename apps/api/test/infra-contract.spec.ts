@@ -17,6 +17,7 @@ interface ComposeService {
   depends_on?: Record<string, { condition?: string }>;
 }
 interface Compose {
+  name?: string;
   services: Record<string, ComposeService>;
 }
 
@@ -64,6 +65,10 @@ describe('infra: contratos de produção', () => {
       }
       expect(ours.map(([name]) => name).sort()).toEqual(['api', 'backup', 'caddy', 'init', 'web']);
       for (const [name, s] of ours) expect(s.image, name).toMatch(/:\$\{ESTEIRA_TAG:-latest\}$/);
+    });
+
+    it('o projeto se chama esteira em qualquer diretório (volumes esteira_*)', () => {
+      expect(compose.name).toBe('esteira');
     });
 
     it('o override de build cobre cada imagem nossa', () => {
