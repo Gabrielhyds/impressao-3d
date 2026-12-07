@@ -64,14 +64,41 @@ describe('install.sh', () => {
     expect(existsSync(sb.esteiraDir)).toBe(false);
   });
 
-  it('sem docker compose sai com 1 e explica como instalar', () => {
+  it('Docker antigo sem compose: explica o plugin e sai com 1', () => {
     const sb = makeSandbox({ composeOk: false });
     const res = runScript('install.sh', sb, ['https://loja.exemplo.com']);
     expect(res.status).toBe(1);
-    expect(res.stderr).toContain(
-      'Instale o Docker primeiro: curl -fsSL https://get.docker.com | sh',
-    );
-    expect(existsSync(sb.esteiraDir)).toBe(false);
+    expect(res.stderr).toContain('Este Docker é antigo, sem docker compose');
+    expect(res.stderr).toContain('docker-compose-plugin');
+    expect(readLog(sb)).not.toContain('get.docker.com');
+  });
+
+  it('sem Docker e como root: instala pelo get.docker.com e segue a instalação', () => {
+    const sb = makeSandbox({ withDocker: false, uid: 0 });
+    const res = runScript('install.sh', sb, ['https://loja.exemplo.com']);
+    expect(res.status, res.stderr).toBe(0);
+    expect(res.stdout).toContain('Instalando o Docker pelo instalador oficial');
+    const log = readLog(sb);
+    expect(log).toMatch(/curl -fsSL https:\/\/get\.docker\.com/);
+    expect(log.indexOf('compose up')).toBeGreaterThan(log.indexOf('get.docker.com'));
+    expect(res.stdout).toContain('Pronto.');
+  });
+
+  it('sem Docker e sem root: explica e sai com 1 sem instalar nada', () => {
+    const sb = makeSandbox({ withDocker: false, uid: 1000 });
+    const res = runScript('install.sh', sb, ['https://loja.exemplo.com']);
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('só o root pode instalá-lo');
+    expect(readLog(sb)).not.toContain('get.docker.com');
+  });
+
+  it('instalador do Docker roda mas o compose não aparece: sai com 1', () => {
+    const sb = makeSandbox({ withDocker: false, uid: 0 });
+    const res = runScript('install.sh', sb, ['https://loja.exemplo.com'], {
+      STUB_GET_DOCKER_NOOP: '1',
+    });
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('O Docker foi instalado, mas docker compose não respondeu');
   });
 
   it('aceita http://IP para instalação sem domínio', () => {

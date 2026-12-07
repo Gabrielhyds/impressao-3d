@@ -1,5 +1,13 @@
 import { type SpawnSyncReturns, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -84,6 +92,25 @@ if [ "$1" = "-u" ]; then echo ${uid}; exit 0; fi
 exec /usr/bin/id "$@"
 `;
 
+// PATH de sistema sem `docker`: a máquina de testes pode ter o CLI real instalado, e o cenário
+// "sem Docker" precisa que `command -v docker` falhe. Criado uma vez por arquivo de teste.
+let systemBin: string | undefined;
+function systemBinDir(): string {
+  if (systemBin) return systemBin;
+  systemBin = mkdtempSync(join(tmpdir(), 'esteira-sysbin-'));
+  for (const dir of ['/usr/bin', '/bin']) {
+    for (const name of readdirSync(dir)) {
+      if (name === 'docker' || name === 'docker-compose') continue;
+      try {
+        symlinkSync(join(dir, name), join(systemBin, name));
+      } catch {
+        // mesmo nome em /bin e /usr/bin (usr unificado): o primeiro vale
+      }
+    }
+  }
+  return systemBin;
+}
+
 export function makeSandbox({
   composeOk = true,
   withDocker = true,
@@ -121,7 +148,7 @@ export function runScript(
     encoding: 'utf8',
     input,
     env: {
-      PATH: `${sb.bin}:/usr/bin:/bin`,
+      PATH: `${sb.bin}:${systemBinDir()}`,
       HOME: sb.dir,
       ESTEIRA_DIR: sb.esteiraDir,
       ESTEIRA_BIN_DIR: sb.binDir,
@@ -133,6 +160,8 @@ export function runScript(
   });
 }
 
-export const readLog = (sb: Sandbox): string => readFileSync(sb.log, 'utf8');
+/** Vazio quando nenhum dublê foi chamado (o script parou antes). */
+export const readLog = (sb: Sandbox): string =>
+  existsSync(sb.log) ? readFileSync(sb.log, 'utf8') : '';
 export const readEnvFile = (sb: Sandbox): string =>
   readFileSync(join(sb.esteiraDir, '.env'), 'utf8');

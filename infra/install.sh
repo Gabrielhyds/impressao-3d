@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Instala ou atualiza o Esteira 3D numa máquina que só tem Docker. Sem perguntas.
+# Instala ou atualiza o Esteira 3D numa máquina com Docker (ou sem: instala o Docker se faltar). Sem perguntas.
 #
 #   curl -fsSL https://raw.githubusercontent.com/Gabrielhyds/impressao-3d/main/infra/install.sh | bash -s -- https://seu-dominio.com.br
 #
@@ -39,11 +39,23 @@ parse_args() {
   fi
 }
 
+# Com `curl | bash` a entrada padrão é o próprio script: nenhum comando pode lê-la (daí os </dev/null).
+# Sem Docker nenhum, o instalador oficial é rodado aqui mesmo; só não há o que fazer com um Docker
+# antigo (sem `docker compose`) nem sem ser root.
 check_docker() {
-  # Com `curl | bash` a entrada padrão é o próprio script: nenhum comando pode lê-la.
-  if ! docker compose version >/dev/null 2>&1 </dev/null; then
-    fail "Instale o Docker primeiro: curl -fsSL https://get.docker.com | sh"
+  if docker compose version >/dev/null 2>&1 </dev/null; then return 0; fi
+  if command -v docker >/dev/null 2>&1; then
+    fail "Este Docker é antigo, sem docker compose. Instale o plugin (apt-get install docker-compose-plugin) ou o Docker oficial (curl -fsSL https://get.docker.com | sh) e rode o comando de novo."
   fi
+  if [ "$(id -u)" -ne 0 ]; then
+    fail "O Docker não está instalado e só o root pode instalá-lo. Entre como root ou use sudo e rode o comando de novo."
+  fi
+  echo "Instalando o Docker pelo instalador oficial (get.docker.com)..."
+  curl -fsSL https://get.docker.com | sh ||
+    fail "Não consegui instalar o Docker. Veja a saída acima e tente à mão: curl -fsSL https://get.docker.com | sh"
+  hash -r
+  docker compose version >/dev/null 2>&1 </dev/null ||
+    fail "O Docker foi instalado, mas docker compose não respondeu. Veja a saída acima."
 }
 
 choose_dir() {
