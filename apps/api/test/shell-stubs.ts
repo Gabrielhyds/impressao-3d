@@ -69,7 +69,7 @@ case "$args" in
   *get.docker.com*)
     if [ -z "$STUB_GET_DOCKER_NOOP" ]; then echo "cp \\"$STUB_DOCKER_SRC\\" \\"$STUB_BIN/docker\\" && chmod 755 \\"$STUB_BIN/docker\\""; fi
     exit 0 ;;
-  *infra/install.sh*) echo 'echo instalador-dublê'; exit 0 ;;
+  *infra/install.sh*) echo 'echo "instalador-dublê em $ESTEIRA_DIR"'; exit 0 ;;
   *docker-compose.yml*) if [ -n "$STUB_DOWNLOAD_FAIL" ]; then exit 22; fi ;;
   */api/v1/health*) if [ -n "$STUB_SITE_FAIL" ]; then exit 22; fi ;;
 esac

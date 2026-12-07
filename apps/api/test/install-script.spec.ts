@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeSandbox, readEnvFile, readLog, runScript } from './shell-stubs.js';
 
@@ -221,5 +221,35 @@ describe('install.sh', () => {
     const res = runScript('install.sh', sb, ['https://loja.exemplo.com'], { STUB_API_DOWN: '1' });
     expect(res.status, res.stderr).toBe(0);
     expect(res.stdout).toContain('Para ver o código de primeiro acesso: esteira status');
+  });
+
+  it('instala o comando esteira em ESTEIRA_BIN_DIR, executável, e diz como operar', () => {
+    const sb = makeSandbox();
+    const res = runScript('install.sh', sb, ['https://loja.exemplo.com']);
+    expect(res.status, res.stderr).toBe(0);
+    const cli = join(sb.binDir, 'esteira');
+    expect(readFileSync(cli, 'utf8')).toContain('esteira-dublê');
+    expect(statSync(cli).mode & 0o111).not.toBe(0);
+    expect(res.stdout).toContain(
+      'Para operar: esteira status | logs | backup | restaurar | atualizar | senha',
+    );
+    expect(res.stdout).not.toContain('O comando esteira ficou em');
+  });
+
+  it('sem poder escrever no diretório de comandos, deixa o esteira ao lado do compose e avisa', () => {
+    const sb = makeSandbox();
+    const res = runScript('install.sh', sb, ['https://loja.exemplo.com'], {
+      ESTEIRA_BIN_DIR: '/dev/null/bin',
+    });
+    expect(res.status, res.stderr).toBe(0);
+    const cli = join(sb.esteiraDir, 'esteira');
+    expect(existsSync(cli)).toBe(true);
+    expect(statSync(cli).mode & 0o111).not.toBe(0);
+    expect(res.stdout).toContain(
+      `O comando esteira ficou em ${cli} (sem permissão em /dev/null/bin).`,
+    );
+    expect(res.stdout).toContain(
+      `Para operar: ${cli} status | logs | backup | restaurar | atualizar | senha`,
+    );
   });
 });

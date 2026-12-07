@@ -12,8 +12,11 @@
 # A instalação da fase 0 (clone do repositório em /opt/esteira) não é atualizada por este script:
 # ele reconhece o clone e aponta para "Vindo da instalação anterior" em docs/instalacao-vps.md.
 #
+# Também instala o comando `esteira` (status, logs, backup, restaurar, atualizar, senha).
+#
 # Variáveis opcionais: ESTEIRA_DIR (padrão /opt/esteira, ou $HOME/esteira se não puder escrever),
-# ESTEIRA_SOURCE (de onde baixar o docker-compose.yml) e ESTEIRA_TAG (versão das imagens; vai para o .env).
+# ESTEIRA_BIN_DIR (onde fica o comando esteira; padrão /usr/local/bin), ESTEIRA_SOURCE (de onde
+# baixar o docker-compose.yml e o esteira) e ESTEIRA_TAG (versão das imagens; vai para o .env).
 set -euo pipefail
 
 SOURCE="${ESTEIRA_SOURCE:-https://raw.githubusercontent.com/Gabrielhyds/impressao-3d/main}"
@@ -124,6 +127,24 @@ prune_images() {
     echo "Aviso: não consegui apagar as imagens antigas (docker image prune). O sistema está no ar mesmo assim." >&2
 }
 
+# O comando `esteira` vai para um diretório do PATH; sem permissão lá, fica ao lado do compose e o
+# final avisa. Baixa num .tmp e troca com mv: `esteira atualizar` roda este script, e o bash lê o
+# arquivo do comando enquanto o executa; sobrescrevê-lo no lugar o quebraria no meio.
+install_cli() {
+  local bin_dir="${ESTEIRA_BIN_DIR:-/usr/local/bin}"
+  if mkdir -p "$bin_dir" 2>/dev/null && [ -w "$bin_dir" ]; then
+    CLI_PATH="$bin_dir/esteira"
+    CLI_NOTE=""
+  else
+    CLI_PATH="$ESTEIRA_DIR/esteira"
+    CLI_NOTE="O comando esteira ficou em $CLI_PATH (sem permissão em $bin_dir)."
+  fi
+  curl -fsSL "$SOURCE/infra/esteira" -o "$CLI_PATH.tmp" </dev/null ||
+    fail "Não consegui baixar o comando esteira de $SOURCE. Confira a internet da máquina e tente de novo."
+  chmod 755 "$CLI_PATH.tmp"
+  mv "$CLI_PATH.tmp" "$CLI_PATH"
+}
+
 # A porta 3000 não é exposta e, com https, o Caddy na 80 só redireciona: a consulta à API é feita
 # por dentro do container, com o Node da própria imagem. Imprime o corpo; falha se a resposta falhar.
 api_get() {
@@ -173,6 +194,7 @@ main() {
   curl -fsSL "$SOURCE/infra/docker-compose.yml" -o docker-compose.yml.tmp </dev/null ||
     fail "Não consegui baixar o docker-compose.yml de $SOURCE. Confira a internet da máquina e tente de novo."
   mv docker-compose.yml.tmp docker-compose.yml
+  install_cli
   echo "Baixando as imagens..."
   docker compose pull </dev/null ||
     fail "Não consegui baixar as imagens do ghcr.io. Se o erro acima diz 'denied' ou 'unauthorized', as imagens ainda não estão públicas: veja 'Problemas comuns' em docs/instalacao-vps.md."
@@ -199,6 +221,11 @@ main() {
     echo "Atualizado. O sistema está em $public_url."
     [ -z "$hint" ] || echo "$hint"
   fi
+  # Com o comando no PATH, basta `esteira`; fora dele, o caminho inteiro.
+  local cli="esteira"
+  [ -z "$CLI_NOTE" ] || cli="$CLI_PATH"
+  echo "Para operar: $cli status | logs | backup | restaurar | atualizar | senha"
+  [ -z "$CLI_NOTE" ] || echo "$CLI_NOTE"
 }
 
 main "$@"
