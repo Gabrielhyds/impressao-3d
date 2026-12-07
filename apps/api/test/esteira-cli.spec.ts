@@ -16,13 +16,15 @@ function installed(): Sandbox {
   return sb;
 }
 
-/** Posição de cada trecho no log (falha se algum não aparece), para conferir a ordem das chamadas. */
-function positions(log: string, ...parts: string[]): number[] {
-  return parts.map((part) => {
+/** Confere que cada trecho aparece no log, e nessa ordem (a ordem das chamadas ao docker). */
+function expectOrder(log: string, ...parts: string[]): void {
+  let last = -1;
+  for (const part of parts) {
     const at = log.indexOf(part);
     expect(at, `não achei "${part}" no log:\n${log}`).toBeGreaterThanOrEqual(0);
-    return at;
-  });
+    expect(at, `"${part}" veio antes do trecho anterior no log:\n${log}`).toBeGreaterThan(last);
+    last = at;
+  }
 }
 
 describe('esteira', () => {
@@ -99,12 +101,7 @@ describe('esteira', () => {
     const sb = installed();
     const res = runScript('esteira', sb, ['backup']);
     expect(res.status, res.stderr).toBe(0);
-    const [script, list] = positions(
-      readLog(sb),
-      'exec -T backup /backup.sh',
-      'exec -T backup ls -lh /data/backups',
-    );
-    expect(script).toBeLessThan(list);
+    expectOrder(readLog(sb), 'exec -T backup /backup.sh', 'exec -T backup ls -lh /data/backups');
     expect(res.stdout).toContain(DUMP);
   });
 
@@ -149,16 +146,13 @@ describe('esteira', () => {
     const sb = installed();
     const res = runScript('esteira', sb, ['restaurar', DUMP, '--sim'], { STUB_HAS_UPLOADS: '1' });
     expect(res.status, res.stderr).toBe(0);
-    const [stop, restore, up, tar] = positions(
+    expectOrder(
       readLog(sb),
       'docker compose stop api',
       `exec -T backup /restore.sh /data/backups/${DUMP}`,
       'docker compose up -d api',
       'exec -T api tar -xzf /data/backups/uploads-20261205-030000.tar.gz -C /data/uploads',
     );
-    expect(stop).toBeLessThan(restore);
-    expect(restore).toBeLessThan(up);
-    expect(up).toBeLessThan(tar);
     expect(res.stdout).toContain('Restauração concluída.');
   });
 
