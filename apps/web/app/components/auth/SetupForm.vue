@@ -6,10 +6,17 @@ defineProps<{
   /** Mensagem vinda da API (já criado, muitas tentativas...), mostrada acima do botão. */
   error?: string;
   loading?: boolean;
+  /** A API exige o código de primeiro acesso (sempre, no Docker; nunca, em desenvolvimento). */
+  codeRequired?: boolean;
 }>();
 const emit = defineEmits<{ submit: [input: SetupInput] }>();
 
-const state = reactive({ name: '', email: '', password: '' });
+// `code` só existe depois que a pessoa digita: sem o campo, o envio continua sem a chave.
+const state = reactive<{ name: string; email: string; password: string; code?: string }>({
+  name: '',
+  email: '',
+  password: '',
+});
 
 function onSubmit(event: FormSubmitEvent<SetupInput>): void {
   // `event.data` já passou pelo schema: e-mail sem espaços e em minúsculas.
@@ -38,6 +45,20 @@ function onSubmit(event: FormSubmitEvent<SetupInput>): void {
         name="password"
         type="password"
         autocomplete="new-password"
+        class="w-full"
+      />
+    </UFormField>
+    <UFormField
+      v-if="codeRequired"
+      label="Código de primeiro acesso"
+      name="code"
+      description="Aparece no final do comando de instalação e em esteira status"
+    >
+      <UInput
+        v-model="state.code"
+        name="code"
+        type="text"
+        autocomplete="one-time-code"
         class="w-full"
       />
     </UFormField>

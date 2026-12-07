@@ -29,6 +29,23 @@ describe('SetupForm', () => {
     expect(w.emitted('submit')).toBeUndefined();
   });
 
+  it('com codeRequired mostra o campo do código e o envia', async () => {
+    const w = await mountSuspended(SetupForm, { props: { codeRequired: true } });
+    await w.find('input[name="name"]').setValue('Dona');
+    await w.find('input[name="email"]').setValue('dona@exemplo.com');
+    await w.find('input[name="password"]').setValue('senha-forte-9');
+    await w.find('input[name="code"]').setValue('abcde-fghjk');
+    await w.find('form').trigger('submit.prevent');
+    await flushPromises();
+    expect(w.text()).toContain('Código de primeiro acesso');
+    expect(w.emitted('submit')?.[0]?.[0]).toMatchObject({ code: 'abcde-fghjk' });
+  });
+
+  it('sem codeRequired não mostra o campo do código', async () => {
+    const w = await mountSuspended(SetupForm, { props: { codeRequired: false } });
+    expect(w.find('input[name="code"]').exists()).toBe(false);
+  });
+
   it('mostra a mensagem de erro recebida', async () => {
     const w = await mountSuspended(SetupForm, {
       props: { error: 'O primeiro administrador já foi criado. Entre com a sua conta.' },
