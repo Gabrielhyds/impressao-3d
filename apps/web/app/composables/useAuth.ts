@@ -27,6 +27,8 @@ export function useAuth() {
   const status = useState<AuthStatus>('auth:status', () => 'unknown');
   /** `null` enquanto não perguntamos à API se ainda falta criar o primeiro administrador. */
   const setupNeeded = useState<boolean | null>('auth:setupNeeded', () => null);
+  /** Se a API exige o código de primeiro acesso (vem junto com `checkSetup`). */
+  const setupCodeRequired = useState<boolean>('auth:setupCodeRequired', () => false);
   const api = useApi();
 
   async function fetchMe(): Promise<void> {
@@ -56,15 +58,19 @@ export function useAuth() {
   async function checkSetup(): Promise<boolean> {
     if (setupNeeded.value !== null) return setupNeeded.value;
     try {
-      const { needed } = await api<SetupStatus>('/setup');
+      const { needed, codeRequired } = await api<SetupStatus>('/setup');
       setupNeeded.value = needed;
+      setupCodeRequired.value = codeRequired;
       return needed;
     } catch {
       return false;
     }
   }
 
-  /** Cria o administrador inicial e já entra. Em 409 alguém criou antes: resta entrar pelo login. */
+  /**
+   * Cria o administrador inicial e já entra. Em 401 o código de primeiro acesso não bateu; em 409
+   * alguém criou antes: resta entrar pelo login.
+   */
   async function setup(input: SetupInput): Promise<void> {
     try {
       user.value = await api<UserDto>('/setup', { method: 'POST', body: input });
@@ -73,6 +79,7 @@ export function useAuth() {
     } catch (error) {
       if (statusOf(error) === 409) setupNeeded.value = false;
       throw toUserError(error, {
+        401: 'Código de primeiro acesso incorreto. Ele aparece no final do comando de instalação e em esteira status.',
         409: 'O primeiro administrador já foi criado. Entre com a sua conta.',
       });
     }
@@ -87,5 +94,15 @@ export function useAuth() {
     }
   }
 
-  return { user, status, setupNeeded, fetchMe, login, checkSetup, setup, logout };
+  return {
+    user,
+    status,
+    setupNeeded,
+    setupCodeRequired,
+    fetchMe,
+    login,
+    checkSetup,
+    setup,
+    logout,
+  };
 }

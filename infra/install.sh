@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
-# Instala ou atualiza o Esteira 3D numa máquina que só tem Docker. Sem perguntas.
+# Instala ou atualiza o Esteira 3D numa máquina com Docker (ou sem: instala o Docker se faltar). Sem perguntas.
 #
 #   curl -fsSL https://raw.githubusercontent.com/Gabrielhyds/impressao-3d/main/infra/install.sh | bash -s -- https://seu-dominio.com.br
 #
 # O argumento é o endereço público: https://dominio, ou http://IP-da-VPS sem domínio. Só isso: sem
 # /caminho, porta ou ?consulta, porque o Caddy serve o site exatamente nesse endereço. Sem argumento,
 # mantém o PUBLIC_URL já gravado (ou http://localhost na primeira vez) e só atualiza as imagens.
-# Rodar de novo é a forma de atualizar: nada é apagado.
+# Rodar de novo é a forma de atualizar: nada é apagado. No final, enquanto ninguém criou o
+# administrador, mostra o código de primeiro acesso que a tela do painel pede.
 #
 # A instalação da fase 0 (clone do repositório em /opt/esteira) não é atualizada por este script:
 # ele reconhece o clone e aponta para "Vindo da instalação anterior" em docs/instalacao-vps.md.
 #
+# Também instala o comando `esteira` (status, logs, backup, restaurar, atualizar, senha).
+#
 # Variáveis opcionais: ESTEIRA_DIR (padrão /opt/esteira, ou $HOME/esteira se não puder escrever),
-# ESTEIRA_SOURCE (de onde baixar o docker-compose.yml) e ESTEIRA_TAG (versão das imagens; vai para o .env).
+# ESTEIRA_BIN_DIR (onde fica o comando esteira; padrão /usr/local/bin), ESTEIRA_SOURCE (de onde
+# baixar o docker-compose.yml e o esteira) e ESTEIRA_TAG (versão das imagens; vai para o .env).
 set -euo pipefail
 
 SOURCE="${ESTEIRA_SOURCE:-https://raw.githubusercontent.com/Gabrielhyds/impressao-3d/main}"
@@ -39,15 +43,35 @@ parse_args() {
   fi
 }
 
+# Com `curl | bash` a entrada padrão é o próprio script: nenhum comando pode lê-la (daí os </dev/null).
+# Sem Docker nenhum, o instalador oficial é rodado aqui mesmo; só não há o que fazer com um Docker
+# antigo (sem `docker compose`) nem sem ser root.
 check_docker() {
-  # Com `curl | bash` a entrada padrão é o próprio script: nenhum comando pode lê-la.
-  if ! docker compose version >/dev/null 2>&1 </dev/null; then
-    fail "Instale o Docker primeiro: curl -fsSL https://get.docker.com | sh"
+  if docker compose version >/dev/null 2>&1 </dev/null; then return 0; fi
+  if command -v docker >/dev/null 2>&1; then
+    fail "Este Docker é antigo, sem docker compose. Instale o plugin (apt-get install docker-compose-plugin) ou o Docker oficial (curl -fsSL https://get.docker.com | sh) e rode o comando de novo."
   fi
+  if [ "$(id -u)" -ne 0 ]; then
+    fail "O Docker não está instalado e só o root pode instalá-lo. Entre como root ou use sudo e rode o comando de novo."
+  fi
+  echo "Instalando o Docker pelo instalador oficial (get.docker.com)..."
+  curl -fsSL https://get.docker.com | sh ||
+    fail "Não consegui instalar o Docker. Veja a saída acima e tente à mão: curl -fsSL https://get.docker.com | sh"
+  hash -r
+  docker compose version >/dev/null 2>&1 </dev/null ||
+    fail "O Docker foi instalado, mas docker compose não respondeu. Veja a saída acima."
 }
 
+# Sem ESTEIRA_DIR, /opt/esteira, ou ~/esteira para quem não pode escrever em /opt. Dado de fora
+# (pelo `esteira atualizar`, ou à mão), é uma ordem: cair em outro diretório criaria uma segunda
+# instalação, e o `up -d` no mesmo projeto do compose reconfiguraria a de verdade com localhost.
 choose_dir() {
-  local dir="${ESTEIRA_DIR:-/opt/esteira}"
+  if [ -n "${ESTEIRA_DIR:-}" ]; then
+    mkdir -p "$ESTEIRA_DIR" 2>/dev/null && [ -w "$ESTEIRA_DIR" ] ||
+      fail "Sem permissão para escrever em $ESTEIRA_DIR. Entre como root ou use sudo (sudo esteira atualizar) e rode de novo."
+    return 0
+  fi
+  local dir=/opt/esteira
   if ! mkdir -p "$dir" 2>/dev/null || [ ! -w "$dir" ]; then
     dir="$HOME/esteira"
     mkdir -p "$dir"
@@ -104,6 +128,56 @@ check_site() {
   fi
 }
 
+# As imagens que um `pull` de latest deixa sem tag ficariam para sempre; só as nossas (pelo rótulo
+# que o CI põe), para não mexer em outros projetos da mesma máquina. Falhar aqui não é grave.
+prune_images() {
+  docker image prune -f --filter "label=org.opencontainers.image.source=https://github.com/Gabrielhyds/impressao-3d" </dev/null >/dev/null ||
+    echo "Aviso: não consegui apagar as imagens antigas (docker image prune). O sistema está no ar mesmo assim." >&2
+}
+
+# O comando `esteira` vai para um diretório do PATH; sem permissão lá, fica ao lado do compose e o
+# final avisa. Baixa num .tmp e troca com mv: `esteira atualizar` roda este script, e o bash lê o
+# arquivo do comando enquanto o executa; sobrescrevê-lo no lugar o quebraria no meio.
+install_cli() {
+  local bin_dir="${ESTEIRA_BIN_DIR:-/usr/local/bin}"
+  if mkdir -p "$bin_dir" 2>/dev/null && [ -w "$bin_dir" ]; then
+    CLI_PATH="$bin_dir/esteira"
+    CLI_NOTE=""
+  else
+    CLI_PATH="$ESTEIRA_DIR/esteira"
+    CLI_NOTE="O comando esteira ficou em $CLI_PATH (sem permissão em $bin_dir)."
+  fi
+  curl -fsSL "$SOURCE/infra/esteira" -o "$CLI_PATH.tmp" </dev/null ||
+    fail "Não consegui baixar o comando esteira de $SOURCE. Confira a internet da máquina e tente de novo."
+  chmod 755 "$CLI_PATH.tmp"
+  mv "$CLI_PATH.tmp" "$CLI_PATH"
+}
+
+# A porta 3000 não é exposta e, com https, o Caddy na 80 só redireciona: a consulta à API é feita
+# por dentro do container, com o Node da própria imagem. Imprime o corpo; falha se a resposta falhar.
+api_get() {
+  docker compose exec -T api node -e "fetch('http://localhost:3000/api/v1/$1').then(async (r) => { process.stdout.write(await r.text()); process.exit(r.ok ? 0 : 1); }).catch(() => process.exit(1))" </dev/null
+}
+
+# Enquanto ninguém criou o administrador, o código de primeiro acesso é o que falta para entrar; ele
+# fica no volume de configuração e só quem está na máquina o vê. Depois do primeiro acesso, nada.
+setup_hint() {
+  local url="$1" status code
+  if ! status="$(api_get setup 2>/dev/null)"; then
+    echo "Para ver o código de primeiro acesso: esteira status"
+    return 0
+  fi
+  case "$status" in
+  *'"needed":true'*)
+    if code="$(docker compose exec -T api cat /run/esteira/setup_code </dev/null 2>/dev/null)" && [ -n "$code" ]; then
+      echo "Abra $url/app e use o código de primeiro acesso: $code"
+    else
+      echo "Para ver o código de primeiro acesso: esteira status"
+    fi
+    ;;
+  esac
+}
+
 main() {
   parse_args "$@"
   check_docker
@@ -128,6 +202,7 @@ main() {
   curl -fsSL "$SOURCE/infra/docker-compose.yml" -o docker-compose.yml.tmp </dev/null ||
     fail "Não consegui baixar o docker-compose.yml de $SOURCE. Confira a internet da máquina e tente de novo."
   mv docker-compose.yml.tmp docker-compose.yml
+  install_cli
   echo "Baixando as imagens..."
   docker compose pull </dev/null ||
     fail "Não consegui baixar as imagens do ghcr.io. Se o erro acima diz 'denied' ou 'unauthorized', as imagens ainda não estão públicas: veja 'Problemas comuns' em docs/instalacao-vps.md."
@@ -136,12 +211,29 @@ main() {
     fail "Não consegui subir os serviços. Veja o erro acima; se for porta 80 ou 443 ocupada, desligue o outro servidor web desta máquina."
   wait_for_api
   check_site "$public_url"
+  prune_images
 
+  local hint
+  hint="$(setup_hint "$public_url")"
   if [ "$first_install" = true ]; then
-    echo "Pronto. Abra $public_url/app para criar o administrador."
+    case "$hint" in
+    Abra*) echo "Pronto. $hint" ;;
+    # Sem .env mas com o banco de uma instalação anterior: o administrador já existe.
+    "") echo "Pronto. O sistema está em $public_url." ;;
+    *)
+      echo "Pronto. Abra $public_url/app para criar o administrador."
+      echo "$hint"
+      ;;
+    esac
   else
     echo "Atualizado. O sistema está em $public_url."
+    [ -z "$hint" ] || echo "$hint"
   fi
+  # Com o comando no PATH, basta `esteira`; fora dele, o caminho inteiro.
+  local cli="esteira"
+  [ -z "$CLI_NOTE" ] || cli="$CLI_PATH"
+  echo "Para operar: $cli status | logs | backup | restaurar | atualizar | senha"
+  [ -z "$CLI_NOTE" ] || echo "$CLI_NOTE"
 }
 
 main "$@"

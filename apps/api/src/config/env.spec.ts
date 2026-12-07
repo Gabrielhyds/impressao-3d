@@ -47,6 +47,15 @@ describe('loadEnv', () => {
       /Configuração inválida:[\s\S]*SESSION_SECRET/,
     );
   });
+  it('em produção exige SETUP_CODE; fora dela é opcional', () => {
+    expect(() => loadEnv({ ...base, NODE_ENV: 'production' })).toThrow(
+      /SETUP_CODE.*obrigatório em produção/,
+    );
+    expect(loadEnv({ ...base, NODE_ENV: 'production', SETUP_CODE: 'ABCDE-FGHJK' }).SETUP_CODE).toBe(
+      'ABCDE-FGHJK',
+    );
+    expect(loadEnv(base).SETUP_CODE).toBeUndefined();
+  });
   it('trata variável definida como texto vazio como ausente', () => {
     const env = loadEnv({ ...base, PORT: '', ADMIN_EMAIL: '' });
     expect(env.PORT).toBe(3000);

@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { CreateUserSchema, LoginSchema, SetupSchema, UpdateUserSchema } from './schemas';
 
+describe('SetupSchema', () => {
+  it('aceita code opcional e o apara', () => {
+    const base = { name: 'Dona', email: 'dona@exemplo.com', password: 'senha-forte-9' };
+    expect(SetupSchema.parse(base).code).toBeUndefined();
+    expect(SetupSchema.parse({ ...base, code: '  abcde-fghjk ' }).code).toBe('abcde-fghjk');
+  });
+});
+
 describe('LoginSchema', () => {
   it('normaliza o e-mail com trim e minúsculas', () => {
     const r = LoginSchema.parse({ email: '  Ana@Exemplo.com ', password: 'senha-forte-1' });

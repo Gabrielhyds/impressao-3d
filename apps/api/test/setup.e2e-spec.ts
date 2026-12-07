@@ -1,7 +1,10 @@
 import request from 'supertest';
 import { createTestApp, login, resetDb, seedUser, type TestApp } from './test-app.js';
 
-const dona = { name: 'Dona', email: ' Dona@Exemplo.com ', password: 'senha-forte-9' };
+// O código é o SETUP_CODE do .env.test (ABCDE-FGHJK), digitado de um jeito que prova a normalização.
+// Sem o código de primeiro acesso; `dona` o traz em caixa baixa e com espaço, como alguém digita.
+const semCodigo = { name: 'Dona', email: ' Dona@Exemplo.com ', password: 'senha-forte-9' };
+const dona = { ...semCodigo, code: 'abcde fghjk' };
 const ana = {
   name: 'Ana',
   email: 'ana@exemplo.com',
@@ -18,7 +21,7 @@ describe('primeiro acesso', () => {
   beforeEach(() => resetDb(t.prisma));
 
   it('sem usuários: GET diz que precisa; POST cria o administrador e já deixa logado', async () => {
-    await t.agent.get('/api/v1/setup').expect(200, { needed: true });
+    await t.agent.get('/api/v1/setup').expect(200, { needed: true, codeRequired: true });
     const res = await t.agent.post('/api/v1/setup').send(dona).expect(201);
     expect(res.body).toMatchObject({
       name: 'Dona',
@@ -28,12 +31,12 @@ describe('primeiro acesso', () => {
     });
     expect(res.body).not.toHaveProperty('passwordHash');
     await t.agent.get('/api/v1/auth/me').expect(200);
-    await t.agent.get('/api/v1/setup').expect(200, { needed: false });
+    await t.agent.get('/api/v1/setup').expect(200, { needed: false, codeRequired: true });
   });
 
   it('com usuário existente: GET diz que não precisa e POST responde 409', async () => {
     await seedUser(t.prisma, ana);
-    await t.agent.get('/api/v1/setup').expect(200, { needed: false });
+    await t.agent.get('/api/v1/setup').expect(200, { needed: false, codeRequired: true });
     const res = await t.agent.post('/api/v1/setup').send(dona).expect(409);
     expect(res.body.message).toBe('O primeiro administrador já foi criado');
   });
@@ -67,6 +70,30 @@ describe('primeiro acesso', () => {
       await limited.agent.post('/api/v1/setup').send(dona).expect(429);
     } finally {
       await limited.close();
+    }
+  });
+
+  it('sem o código: 401 e nenhum usuário criado', async () => {
+    const res = await t.agent.post('/api/v1/setup').send(semCodigo).expect(401);
+    expect(res.body.message).toBe('Código de primeiro acesso incorreto');
+    expect(await t.prisma.user.count()).toBe(0);
+  });
+
+  it('código errado: 401 e nenhum usuário criado', async () => {
+    await t.agent
+      .post('/api/v1/setup')
+      .send({ ...dona, code: 'ABCDE-FGHJX' })
+      .expect(401);
+    expect(await t.prisma.user.count()).toBe(0);
+  });
+
+  it('sem SETUP_CODE no ambiente (desenvolvimento): não exige código', async () => {
+    const open = await createTestApp({ env: { SETUP_CODE: undefined } });
+    try {
+      await open.agent.get('/api/v1/setup').expect(200, { needed: true, codeRequired: false });
+      await open.agent.post('/api/v1/setup').send(semCodigo).expect(201);
+    } finally {
+      await open.close();
     }
   });
 

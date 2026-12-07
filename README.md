@@ -6,22 +6,23 @@ Sistema de apoio para pequenos negócios de impressão 3D: controle de estoque d
 
 ## Estado do projeto
 
-Em construção. A **fase 0 (fundação)** está pronta: monorepo, login com sessão, painel com gestão de usuários, `health`, instalação com um comando numa VPS só com Docker (imagens prontas, HTTPS automático, segredos gerados sozinhos, primeiro acesso pelo navegador), backup diário com cópia externa opcional e integração contínua. Estoque, precificador, vitrine e Shopee vêm nas fases seguintes.
+Em construção. A **fase 0 (fundação)** está pronta: monorepo, login com sessão, painel com gestão de usuários, `health`, instalação com um comando numa VPS (instala o Docker se faltar; imagens prontas, HTTPS automático, segredos gerados sozinhos, primeiro acesso pelo navegador com um código que só quem instalou vê), o comando `esteira` para o dia a dia (status, logs, backup, restauração, atualização, senhas), backup diário com cópia externa opcional e integração contínua. Estoque, precificador, vitrine e Shopee vêm nas fases seguintes.
 
 O desenho completo do sistema, com objetivos, modelo de dados, fórmulas do precificador, fluxos da Shopee e as fases de entrega, está em [docs/superpowers/specs/2026-12-05-esteira-3d-design.md](docs/superpowers/specs/2026-12-05-esteira-3d-design.md) (a tabela de fases fica na seção 14).
 
 ## Rodar com Docker
 
-Numa máquina que só tem Docker (uma VPS, ou o seu computador), um comando sobe o sistema inteiro
-com imagens prontas; rodar de novo atualiza:
+Numa máquina com Docker (uma VPS, ou o seu computador), um comando sobe o sistema inteiro com
+imagens prontas; se nem o Docker houver, ele o instala (como `root`). Rodar de novo atualiza:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Gabrielhyds/impressao-3d/main/infra/install.sh | bash -s -- https://seu-dominio.com.br
 ```
 
-Sem o endereço, sobe em `http://localhost`. Ao final, abra `/app` para criar o administrador. O
-passo a passo completo (servidor, Docker, domínio, primeiro acesso, backup) está em
-[docs/instalacao-vps.md](docs/instalacao-vps.md).
+Sem o endereço, sobe em `http://localhost`. Ao final, ele mostra o código de primeiro acesso: abra
+`/app` e crie o administrador com ele. Junto vem o comando `esteira` (`status`, `logs`, `backup`,
+`restaurar`, `atualizar`, `senha`) para o dia a dia. O passo a passo completo (servidor, domínio,
+primeiro acesso, backup) está em [docs/instalacao-vps.md](docs/instalacao-vps.md).
 
 ## Desenvolver
 
@@ -53,7 +54,7 @@ pnpm --filter api db:deploy
 pnpm dev
 ```
 
-A API sobe em `http://localhost:3001` e o painel em `http://localhost:3000`. Abra [http://localhost:3000/app](http://localhost:3000/app): sem nenhum usuário, o painel mostra a tela de primeiro acesso para criar o administrador. Se preferir, preencha os três `ADMIN_*` no `.env` antes de subir a API, ou crie o administrador pela linha de comando:
+A API sobe em `http://localhost:3001` e o painel em `http://localhost:3000`. Abra [http://localhost:3000/app](http://localhost:3000/app): sem nenhum usuário, o painel mostra a tela de primeiro acesso para criar o administrador (em desenvolvimento, com `SETUP_CODE` vazio no `.env`, ela não pede código). Se preferir, preencha os três `ADMIN_*` no `.env` antes de subir a API, ou crie o administrador pela linha de comando:
 
 ```bash
 pnpm --filter api cli users create-admin --email ana@exemplo.com --name Ana --password 'senha-forte-1'
@@ -66,7 +67,7 @@ Outros comandos úteis: `pnpm test` (testes de tudo; os da API usam o banco `est
 ## Documentação
 
 - [Instalação na VPS](docs/instalacao-vps.md): servidor, Docker, domínio, o comando único e o primeiro acesso.
-- [Operação](docs/operacao.md): atualizar, ver logs, backup, cópia externa no Google Drive e restauração.
+- [Operação](docs/operacao.md): o comando `esteira` (status, logs, backup, restauração, atualização, senhas), cópia externa no Google Drive e disco.
 - [Guia da Shopee](docs/guia-shopee.md): o que pedir à Shopee desde já para a integração das fases 4 e 5.
 - [Contribuindo](CONTRIBUTING.md) e [segurança](SECURITY.md).
 

@@ -40,13 +40,19 @@ export const CreateUserSchema = z.object({
 });
 export type CreateUserInput = z.infer<typeof CreateUserSchema>;
 
-/** Primeiro acesso: cria o administrador inicial. O perfil não se escolhe; é sempre ADMIN. */
-export const SetupSchema = CreateUserSchema.omit({ role: true });
+/**
+ * Primeiro acesso: cria o administrador inicial. O perfil não se escolhe; é sempre ADMIN. `code` é
+ * o código de primeiro acesso, exigido pela API quando ela tem um configurado (sempre, no Docker).
+ */
+export const SetupSchema = CreateUserSchema.omit({ role: true }).extend({
+  code: z.string().trim().optional(),
+});
 export type SetupInput = z.infer<typeof SetupSchema>;
 
-/** Resposta de GET /setup: se ainda falta criar o primeiro administrador. */
+/** Resposta de GET /setup: se ainda falta criar o primeiro administrador e se a API exige o código. */
 export interface SetupStatus {
   needed: boolean;
+  codeRequired: boolean;
 }
 
 /** Atualização parcial de usuário. O e-mail não muda por aqui, por isso fica de fora. */

@@ -37,10 +37,15 @@ async function onSubmit(input: SetupInput): Promise<void> {
         <p class="text-sm text-muted">Primeiro acesso</p>
       </template>
       <p class="text-sm mb-4">
-        Crie a conta de administrador. Esta tela só aparece enquanto o sistema não tem nenhum
-        usuário.
+        Crie a conta de administrador com o código mostrado no final da instalação. Esta tela só
+        aparece enquanto o sistema não tem nenhum usuário.
       </p>
-      <AuthSetupForm :error="error" :loading="loading" @submit="onSubmit" />
+      <AuthSetupForm
+        :error="error"
+        :loading="loading"
+        :code-required="auth.setupCodeRequired.value"
+        @submit="onSubmit"
+      />
       <template v-if="alreadyCreated" #footer>
         <UButton to="/app/login" variant="link" class="px-0">Ir para o login</UButton>
       </template>

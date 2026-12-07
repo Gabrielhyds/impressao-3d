@@ -1,0 +1,200 @@
+#!/usr/bin/env bash
+# Comando `esteira`: o dia a dia do Esteira 3D na VPS, sem precisar lembrar do docker compose.
+# O install.sh o deixa em /usr/local/bin (ou ao lado do docker-compose.yml, sem permissão lá).
+#
+#   esteira status | logs [serviço] | backup | restaurar [arquivo] [--sim] | atualizar | senha <e-mail> [senha]
+#
+# Variáveis opcionais: ESTEIRA_DIR (onde está a instalação; senão /opt/esteira ou ~/esteira) e
+# ESTEIRA_SOURCE (de onde `atualizar` baixa o install.sh).
+set -euo pipefail
+
+SOURCE="${ESTEIRA_SOURCE:-https://raw.githubusercontent.com/Gabrielhyds/impressao-3d/main}"
+
+fail() {
+  echo "$*" >&2
+  exit 1
+}
+
+usage() {
+  cat <<'USAGE'
+Uso: esteira <comando>
+
+  status                  serviços, saúde da API e primeiro acesso pendente
+  logs [serviço]          acompanha os logs (api, web, caddy, postgres, redis, backup)
+  backup                  faz um backup agora e lista os arquivos
+  restaurar [arquivo]     restaura o banco e os uploads de um backup; sem arquivo, lista os dumps
+  atualizar               atualiza o sistema para a última versão publicada
+  senha <e-mail> [senha]  troca a senha de um usuário (sem a senha, pergunta sem mostrar)
+  ajuda                   mostra esta lista
+USAGE
+}
+
+# A instalação é o diretório com o docker-compose.yml que o install.sh baixou; o compose lê o .env
+# dali sozinho, por isso tudo roda com `cd` nele e sem `-f`.
+find_dir() {
+  local candidate
+  for candidate in "${ESTEIRA_DIR:-}" /opt/esteira "$HOME/esteira"; do
+    if [ -n "$candidate" ] && [ -f "$candidate/docker-compose.yml" ]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+current_public_url() {
+  [ -f .env ] || return 0
+  sed -n 's/^PUBLIC_URL=//p' .env | tail -n 1
+}
+
+# A porta 3000 não é exposta e, com https, o Caddy na 80 só redireciona: a consulta à API é feita
+# por dentro do container, com o Node da própria imagem. Imprime o corpo; falha se a resposta falhar.
+api_get() {
+  docker compose exec -T api node -e "fetch('http://localhost:3000/api/v1/$1').then(async (r) => { process.stdout.write(await r.text()); process.exit(r.ok ? 0 : 1); }).catch(() => process.exit(1))" </dev/null
+}
+
+cmd_status() {
+  local body status code url host
+  docker compose ps -a </dev/null ||
+    fail "Não consegui falar com o Docker. Ele está rodando? (systemctl status docker)"
+  echo
+  if body="$(api_get health 2>/dev/null)"; then
+    echo "API: saudável"
+  elif [ -n "$body" ]; then
+    # 503 do health: o corpo diz o que está fora (banco, Redis).
+    echo "API: com problema: $body"
+  else
+    echo "A API não respondeu. Veja: esteira logs api"
+  fi
+  url="$(current_public_url)"
+  url="${url:-http://localhost}"
+  host="${url#*://}"
+  if curl -fsS -o /dev/null -H "Host: $host" http://127.0.0.1/api/v1/health </dev/null 2>/dev/null; then
+    echo "Caddy: respondendo na porta 80"
+  else
+    echo "Caddy: não respondeu na porta 80 para $host. Veja: esteira logs caddy"
+  fi
+  if status="$(api_get setup 2>/dev/null)"; then
+    case "$status" in
+    *'"needed":true'*)
+      code="$(docker compose exec -T api cat /run/esteira/setup_code </dev/null 2>/dev/null || true)"
+      echo "Primeiro acesso pendente: abra $url/app com o código ${code:-(não li o código; veja: esteira logs init)}"
+      ;;
+    esac
+  fi
+}
+
+cmd_logs() {
+  exec docker compose logs -f --tail=200 "$@"
+}
+
+cmd_backup() {
+  docker compose exec -T backup /backup.sh </dev/null ||
+    fail "O backup falhou (veja acima). Para investigar: esteira logs backup"
+  docker compose exec -T backup ls -lh /data/backups </dev/null
+}
+
+cmd_restore() {
+  local name="" simulate=false stamp answer="" arg
+  for arg in "$@"; do
+    case "$arg" in
+    --sim) simulate=true ;;
+    *) name="$(basename -- "$arg")" ;;
+    esac
+  done
+  if [ -z "$name" ]; then
+    docker compose exec -T backup ls -lh /data/backups </dev/null
+    echo "Para restaurar: esteira restaurar db-AAAAMMDD-HHMMSS.dump"
+    return 0
+  fi
+  # Só um dump do próprio backup: o nome vai virar caminho dentro do container.
+  if ! printf '%s' "$name" | grep -Eq '^db-[0-9]{8}-[0-9]{6}\.dump$'; then
+    fail "Informe um dump do backup, por exemplo db-20261205-030000.dump. Para ver a lista: esteira restaurar"
+  fi
+  stamp="${name#db-}"
+  stamp="${stamp%.dump}"
+  if [ "$simulate" = false ]; then
+    # A pergunta sai mesmo sem terminal (o `read -p` só a mostra num): quem roda por script vê o motivo do Cancelado.
+    printf '%s' "Isso substitui o banco atual pelo dump $name e repõe os uploads do mesmo backup por cima dos atuais. Continuar? [s/N] " >&2
+    read -r answer || answer=""
+    case "$answer" in
+    s | S) ;;
+    *)
+      echo "Cancelado."
+      exit 1
+      ;;
+    esac
+  fi
+  echo "Parando a API para ninguém gravar durante a restauração..."
+  docker compose stop api </dev/null
+  echo "Restaurando o banco de $name..."
+  if ! docker compose exec -T backup /restore.sh "/data/backups/$name" </dev/null; then
+    docker compose up -d api </dev/null || true
+    fail "A restauração falhou (veja acima). A API foi religada."
+  fi
+  docker compose up -d api </dev/null
+  # O backup só lê os uploads; quem escreve neles é a API, então o tar é desfeito por ela.
+  if docker compose exec -T backup test -f "/data/backups/uploads-$stamp.tar.gz" </dev/null; then
+    echo "Repondo os uploads de uploads-$stamp.tar.gz..."
+    docker compose exec -T api tar -xzf "/data/backups/uploads-$stamp.tar.gz" -C /data/uploads </dev/null
+  else
+    echo "Sem uploads-$stamp.tar.gz no backup: só o banco foi restaurado."
+  fi
+  echo "Restauração concluída."
+}
+
+cmd_password() {
+  local email="${1:-}" password="${2:-}" again=""
+  if [ -z "$email" ]; then
+    echo "Uso: esteira senha <e-mail> [senha]" >&2
+    exit 2
+  fi
+  if [ -z "$password" ]; then
+    printf 'Nova senha: ' >&2
+    read -rs password || password=""
+    echo >&2
+    printf 'Repita: ' >&2
+    read -rs again || again=""
+    echo >&2
+    [ "$password" = "$again" ] || fail "As senhas não batem."
+  fi
+  docker compose exec -T api node dist/cli/users.js users reset-password --email "$email" --password "$password" </dev/null
+}
+
+# Atualizar é rodar o instalador de novo, apontando para esta instalação. Ele troca este arquivo
+# por mv, então o bash que está executando o comando continua lendo a versão antiga até o fim.
+cmd_update() {
+  export ESTEIRA_DIR="$PWD"
+  curl -fsSL "$SOURCE/infra/install.sh" | bash ||
+    fail "A atualização falhou (veja acima)."
+}
+
+main() {
+  local command="${1:-ajuda}" dir
+  shift || true
+  case "$command" in
+  ajuda | help | -h | --help)
+    usage
+    exit 0
+    ;;
+  status | logs | backup | restaurar | atualizar | senha) ;;
+  *)
+    echo "Comando desconhecido: $command" >&2
+    usage >&2
+    exit 2
+    ;;
+  esac
+  dir="$(find_dir)" ||
+    fail "O Esteira 3D não está instalado nesta máquina. Instale com: curl -fsSL $SOURCE/infra/install.sh | bash -s -- https://seu-dominio.com.br"
+  cd "$dir"
+  case "$command" in
+  status) cmd_status ;;
+  logs) cmd_logs "$@" ;;
+  backup) cmd_backup ;;
+  restaurar) cmd_restore "$@" ;;
+  atualizar) cmd_update ;;
+  senha) cmd_password "$@" ;;
+  esac
+}
+
+main "$@"

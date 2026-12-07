@@ -6,11 +6,18 @@
 # Para compilar as imagens em vez de baixá-las: -f docker-compose.yml -f docker-compose.build.yml.
 # O nome fixo faz os volumes se chamarem esteira_* em qualquer diretório (e separa da fase 0, infra_*).
 name: esteira
+# Logs limitados: sem isto o json-file cresce sem fim e enche o disco da VPS em alguns meses.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '3'
 services:
   # Primeira subida: gera os segredos (sessão, cifra, senha do banco) no volume config e termina.
   # Nunca troca o que já existe; nas subidas seguintes só confere e sai.
   init:
     image: ghcr.io/gabrielhyds/esteira-api:${ESTEIRA_TAG:-latest}
+    logging: *logging
     # Root para deixar o secrets.env com dono node (uid 1000) e modo 600.
     user: root
     command: ['node', 'dist/cli/init-config.js']
@@ -21,6 +28,7 @@ services:
   # Entrada única: HTTPS automático com PUBLIC_URL=https://dominio; HTTP puro em http://localhost.
   caddy:
     image: ghcr.io/gabrielhyds/esteira-caddy:${ESTEIRA_TAG:-latest}
+    logging: *logging
     restart: unless-stopped
     ports:
       - '80:80'
@@ -40,6 +48,7 @@ services:
 
   api:
     image: ghcr.io/gabrielhyds/esteira-api:${ESTEIRA_TAG:-latest}
+    logging: *logging
     restart: unless-stopped
     environment:
       NODE_ENV: production
@@ -76,6 +85,7 @@ services:
 
   web:
     image: ghcr.io/gabrielhyds/esteira-web:${ESTEIRA_TAG:-latest}
+    logging: *logging
     restart: unless-stopped
     # Só o que o Nuxt usa: nenhum segredo chega a este container.
     environment:
@@ -86,6 +96,7 @@ services:
 
   postgres:
     image: postgres:16-alpine
+    logging: *logging
     restart: unless-stopped
     environment:
       POSTGRES_USER: esteira
@@ -106,6 +117,7 @@ services:
 
   redis:
     image: redis:7-alpine
+    logging: *logging
     restart: unless-stopped
     command: ['redis-server', '--appendonly', 'yes']
     volumes:
@@ -119,6 +131,7 @@ services:
   # Backup diário do banco e dos uploads, com cópia externa via rclone (imagem em infra/backup).
   backup:
     image: ghcr.io/gabrielhyds/esteira-backup:${ESTEIRA_TAG:-latest}
+    logging: *logging
     restart: unless-stopped
     # Só o que o backup.sh usa; a URL do banco vem do arquivo gerado pelo init.
     environment:
