@@ -75,7 +75,9 @@ mais usadas. **Escolhida: (a).**
 
 - `infra/docker-compose.yml` ganha uma âncora `x-logging` (`driver: json-file`, `max-size: 10m`,
   `max-file: 3`) e cada um dos sete serviços recebe `logging: *logging`. Teto: 30 MB por serviço.
-- `install.sh`, depois de confirmar o site no ar, roda `docker image prune -f`. Falha aí só avisa
+- `install.sh`, depois de confirmar o site no ar, roda `docker image prune -f` filtrado pelo rótulo
+  que o CI põe nas nossas imagens (`label=org.opencontainers.image.source=https://github.com/Gabrielhyds/impressao-3d`):
+  só as nossas imagens sem tag somem; as de outros projetos ficam. Falha aí só avisa
   (`Aviso: não consegui apagar as imagens antigas`), nunca derruba a instalação.
 
 ### 2. Comando `esteira`
@@ -87,25 +89,40 @@ mais usadas. **Escolhida: (a).**
   `$ESTEIRA_DIR`, `/opt/esteira`, `$HOME/esteira`. Sem nenhum: erro `O Esteira 3D não está instalado
   nesta máquina` com o comando de instalação, saída 1.
 - Subcomandos (sem argumentos, `ajuda` ou desconhecido: imprime o uso; desconhecido sai com 2):
-  - `status`: `docker compose ps -a`; depois a resposta de `/api/v1/health` pela porta 80 (com o
-    `Host` do `PUBLIC_URL`, como o `install.sh` faz); depois, se `/api/v1/setup` disser `needed`, a
-    linha `Primeiro acesso pendente: abra <PUBLIC_URL>/app com o código XXXXX-XXXXX`.
+  - `status`: `docker compose ps -a`; depois a resposta de `/api/v1/health` consultada por dentro
+    do container da API (ver "Consultas à API" abaixo); depois a porta 80 do Caddy, como o
+    `check_site` do `install.sh` faz (`Caddy: respondendo na porta 80` ou `Caddy: não respondeu na
+    porta 80`); por fim, se `/api/v1/setup` disser `needed`, a linha `Primeiro acesso pendente: abra
+    <PUBLIC_URL>/app com o código XXXXX-XXXXX`.
   - `logs [serviço]`: `docker compose logs -f --tail=200 [serviço]`.
   - `backup`: `docker compose exec backup /backup.sh`, depois `ls -lh /data/backups`.
   - `restaurar [arquivo] [--sim]`: sem arquivo, lista os `db-*.dump` disponíveis e sai. Com arquivo
     (nome simples ou caminho `/data/backups/...`): pergunta `Isso substitui o banco atual pelo dump
-    <nome>. Continuar? [s/N]` (`--sim` responde sim; qualquer outra resposta cancela com saída 1);
-    então `docker compose stop api`, `exec -T backup /restore.sh /data/backups/<nome>`, e, se existir
-    `uploads-<mesmo carimbo>.tar.gz`, extrai-o em `/data/uploads`; por fim `docker compose up -d api`
-    (recria a API, que aplica migrações pendentes). Em qualquer falha, a API volta a subir antes de
-    sair com erro.
+    <nome> e repõe os uploads do mesmo backup por cima dos atuais. Continuar? [s/N]` (`--sim`
+    responde sim; qualquer outra resposta cancela com saída 1); então `docker compose stop api`,
+    `exec -T backup /restore.sh /data/backups/<nome>`, `docker compose up -d api` (recria a API, que
+    aplica migrações pendentes) e, se existir `uploads-<mesmo carimbo>.tar.gz`, extrai-o por cima de
+    `/data/uploads` **pelo container da API** (`exec -T api tar -xzf ... -C /data/uploads`): é ele
+    que monta os uploads para escrita, com o usuário `node`, dono dos arquivos; o container de backup
+    os monta só para leitura e assim continua. Repor por cima não apaga arquivos enviados depois do
+    backup (ficam órfãos, sem dano). Em qualquer falha, a API volta a subir antes de sair com erro.
   - `atualizar`: `curl -fsSL $ESTEIRA_SOURCE/infra/install.sh | bash` (sem argumento: mantém o
     endereço).
   - `senha <e-mail> [nova-senha]`: sem a senha, lê duas vezes sem eco e exige que batam; roda
     `docker compose exec -T api node dist/cli/users.js users reset-password --email <e-mail>
     --password <senha>`.
+  - `atualizar` exporta `ESTEIRA_DIR` (o diretório que achou) e repassa `ESTEIRA_SOURCE`, para a
+    atualização cair na mesma instalação.
+- **Consultas à API.** Com `PUBLIC_URL=https://...` o Caddy responde na porta 80 só com o
+  redirecionamento para https, e a 443 depende de DNS e certificado. Por isso `install.sh` e
+  `esteira` leem `/api/v1/setup` e `/api/v1/health` por dentro do container da API, que não tem
+  curl: `docker compose exec -T api node -e "fetch('http://localhost:3000/api/v1/<rota>')..."`,
+  imprimindo o corpo e saindo com 1 se a resposta não for 2xx. A porta 80 continua sendo conferida
+  só como "o Caddy está de pé" (`check_site`), em que o redirecionamento conta como sucesso.
 - Testes: `apps/api/test/esteira-cli.spec.ts`, com os mesmos dublês de `docker` e `curl` do
-  `install-script.spec.ts`, extraídos para um helper comum (`apps/api/test/shell-stubs.ts`).
+  `install-script.spec.ts`, extraídos para um helper comum (`apps/api/test/shell-stubs.ts`). O
+  `install.sh` regrava o `esteira` por arquivo temporário e `mv`, para não quebrar um `esteira
+  atualizar` em andamento.
 
 ### 3. Código de primeiro acesso
 
@@ -133,11 +150,12 @@ mais usadas. **Escolhida: (a).**
   **Código de primeiro acesso** (descrição: `Aparece no final do comando de instalação e em
   esteira status`) quando `codeRequired` é verdadeiro. 401 vira a mensagem `Código de primeiro
   acesso incorreto. Ele aparece no final do comando de instalação e em esteira status.`
-- `install.sh`: depois de confirmar o site, consulta `/api/v1/setup` pela porta 80; se `needed`,
-  lê o código com `docker compose exec -T api cat /run/esteira/setup_code` e imprime
-  `Abra <PUBLIC_URL>/app e use o código de primeiro acesso: XXXXX-XXXXX` (na primeira instalação
-  e em qualquer execução enquanto o primeiro acesso estiver pendente). Com o primeiro acesso feito,
-  nada de código.
+- `install.sh`: depois de confirmar o site, consulta `/api/v1/setup` por dentro do container (ver
+  "Consultas à API"); se `needed`, lê o código com `docker compose exec -T api cat
+  /run/esteira/setup_code` e imprime `Abra <PUBLIC_URL>/app e use o código de primeiro acesso:
+  XXXXX-XXXXX` (na primeira instalação e em qualquer execução enquanto o primeiro acesso estiver
+  pendente). Com o primeiro acesso feito, nada de código. Se a consulta falhar, imprime só
+  `Para ver o código de primeiro acesso: esteira status`.
 - CI: a fumaça lê o código do container, prova 401 sem código e 201 com ele.
 
 ### 4. Docker pelo script
