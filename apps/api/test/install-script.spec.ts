@@ -252,4 +252,16 @@ describe('install.sh', () => {
       `Para operar: ${cli} status | logs | backup | restaurar | atualizar | senha`,
     );
   });
+
+  it('ESTEIRA_DIR explícito sem permissão de escrita: falha e não cria outra instalação em ~/esteira', () => {
+    // É o caso do `esteira atualizar` sem root: cair em ~/esteira criaria uma segunda instalação
+    // que o `up -d` (mesmo projeto do compose) aplicaria por cima da de verdade, com localhost.
+    const sb = makeSandbox();
+    const res = runScript('install.sh', sb, [], { ESTEIRA_DIR: '/dev/null/x' });
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('Sem permissão para escrever em /dev/null/x');
+    expect(res.stderr).toContain('sudo esteira atualizar');
+    expect(readLog(sb)).not.toContain('compose pull');
+    expect(existsSync(join(sb.dir, 'esteira'))).toBe(false);
+  });
 });

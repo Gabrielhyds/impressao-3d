@@ -62,8 +62,16 @@ check_docker() {
     fail "O Docker foi instalado, mas docker compose não respondeu. Veja a saída acima."
 }
 
+# Sem ESTEIRA_DIR, /opt/esteira, ou ~/esteira para quem não pode escrever em /opt. Dado de fora
+# (pelo `esteira atualizar`, ou à mão), é uma ordem: cair em outro diretório criaria uma segunda
+# instalação, e o `up -d` no mesmo projeto do compose reconfiguraria a de verdade com localhost.
 choose_dir() {
-  local dir="${ESTEIRA_DIR:-/opt/esteira}"
+  if [ -n "${ESTEIRA_DIR:-}" ]; then
+    mkdir -p "$ESTEIRA_DIR" 2>/dev/null && [ -w "$ESTEIRA_DIR" ] ||
+      fail "Sem permissão para escrever em $ESTEIRA_DIR. Entre como root ou use sudo (sudo esteira atualizar) e rode de novo."
+    return 0
+  fi
+  local dir=/opt/esteira
   if ! mkdir -p "$dir" 2>/dev/null || [ ! -w "$dir" ]; then
     dir="$HOME/esteira"
     mkdir -p "$dir"
