@@ -1,10 +1,11 @@
 # Instalação na VPS
 
 Passo a passo para colocar o Esteira 3D no ar num servidor próprio, com o seu domínio. Foi escrito
-pensando numa VPS da Hostinger com Ubuntu LTS, mas serve para qualquer servidor Linux. O servidor só
-precisa ter o Docker: o sistema inteiro sobe com **um comando**, com imagens prontas; nada é
-compilado na VPS e nenhum segredo é digitado. Depois de instalado, o dia a dia (atualizar, logs,
-backup, restauração) está em [operacao.md](operacao.md).
+pensando numa VPS da Hostinger com Ubuntu LTS, mas serve para qualquer servidor Linux. O sistema
+inteiro sobe com **um comando**, com imagens prontas: ele instala o Docker se faltar, nada é
+compilado na VPS e nenhum segredo é digitado. Depois de instalado, o dia a dia (`esteira status`,
+`esteira logs`, `esteira backup`, `esteira restaurar`, `esteira atualizar`) está em
+[operacao.md](operacao.md).
 
 ## 1. Servidor
 
@@ -21,17 +22,22 @@ apt update && apt upgrade -y
 ufw allow OpenSSH && ufw allow 80/tcp && ufw allow 443/tcp && ufw enable
 ```
 
-## 2. Docker
+## 2. Docker (opcional)
 
-Instale o Docker Engine (já vem com o plugin do Compose) pelo script oficial:
+O comando de instalação (seção 4) instala o Docker sozinho se ele faltar, pelo instalador oficial
+(`get.docker.com`), desde que você esteja como `root`, como é o normal numa VPS recém-criada. Nada a
+fazer aqui.
+
+Se preferir instalar antes, à mão:
 
 ```bash
 curl -fsSL https://get.docker.com | sh
 docker compose version
 ```
 
-Se preferir, siga a [instalação pelo repositório apt](https://docs.docker.com/engine/install/ubuntu/)
-da documentação do Docker; o resultado é o mesmo. É a única coisa a instalar no servidor.
+Ou siga a [instalação pelo repositório apt](https://docs.docker.com/engine/install/ubuntu/) da
+documentação do Docker; o resultado é o mesmo. Um Docker antigo, sem `docker compose` (o plugin do
+Compose), não serve: o comando avisa e para.
 
 ## 3. Domínio
 
@@ -63,22 +69,28 @@ recusa qualquer outra forma antes de mexer em algo.
 
 O que o comando faz:
 
-1. confere que o Docker está instalado (se não estiver, diz como instalar e para);
+1. confere o Docker; se não houver nenhum, instala pelo instalador oficial (precisa ser `root`) e
+   segue;
 2. cria `/opt/esteira` (ou `~/esteira`, se não puder escrever em `/opt`) e baixa para lá o
    `docker-compose.yml` publicado neste repositório;
-3. grava o endereço num `.env` ao lado (`PUBLIC_URL=https://meusite.com.br`). É o único ajuste
+3. instala o comando `esteira` em `/usr/local/bin` (ou ao lado do compose, se não puder escrever lá;
+   o final avisa onde ficou);
+4. grava o endereço num `.env` ao lado (`PUBLIC_URL=https://meusite.com.br`). É o único ajuste
    obrigatório; ele define o domínio, o HTTPS e o cookie de sessão;
-4. baixa as imagens prontas (`ghcr.io/gabrielhyds/esteira-api`, `-web`, `-backup`, `-caddy`) e sobe
+5. baixa as imagens prontas (`ghcr.io/gabrielhyds/esteira-api`, `-web`, `-backup`, `-caddy`) e sobe
    tudo: Caddy (HTTPS automático), API, painel, PostgreSQL, Redis e backup diário;
-5. na primeira subida, o serviço `init` gera os segredos (chave da sessão, chave de cifra e senha do
-   banco) num volume do Docker, com permissões restritas. Ninguém precisa criá-los nem vê-los;
-6. espera a API ficar saudável, confere pela porta 80 que o Caddy responde para esse endereço e
-   imprime o endereço para abrir.
+6. na primeira subida, o serviço `init` gera os segredos (chave da sessão, chave de cifra e senha do
+   banco) e o código de primeiro acesso num volume do Docker, com permissões restritas. Ninguém
+   precisa criá-los nem vê-los, fora o código;
+7. espera a API ficar saudável, confere pela porta 80 que o Caddy responde para esse endereço, apaga
+   as imagens de versões anteriores deste projeto (`docker image prune`, para o disco não encher) e
+   imprime o endereço com o código de primeiro acesso.
 
 Leva alguns minutos, quase todos baixando as imagens. Ao final aparece:
 
 ```
-Pronto. Abra https://meusite.com.br/app para criar o administrador.
+Pronto. Abra https://meusite.com.br/app e use o código de primeiro acesso: ABCDE-FGHJK
+Para operar: esteira status | logs | backup | restaurar | atualizar | senha
 ```
 
 Para conferir por fora:
@@ -92,17 +104,22 @@ Deve responder `{"status":"ok","checks":{"postgres":"up","redis":"up"},"backup":
 ## 5. Primeiro acesso
 
 Abra `https://meusite.com.br/app`. Como ainda não existe nenhum usuário, o painel mostra a tela de
-**Primeiro acesso**: nome, e-mail e senha (8 caracteres ou mais) da conta de administrador. Ao
+**Primeiro acesso**: nome, e-mail e senha (8 caracteres ou mais) da conta de administrador, mais o
+**código de primeiro acesso**, o que apareceu no final da instalação (`ABCDE-FGHJK` no exemplo). Ao
 enviar, a conta é criada e você já entra no painel.
 
+O código é gerado na primeira subida e só aparece para quem está no servidor: no final do comando de
+instalação e em `esteira status`, enquanto o primeiro acesso estiver pendente. Maiúsculas,
+minúsculas e o traço não importam. Assim, mesmo que alguém chegue ao endereço antes de você, não
+consegue criar o administrador.
+
 Essa tela só existe enquanto não há nenhum usuário; depois disso, quem a abrir vai para o login.
-Por isso, faça o primeiro acesso logo depois de instalar: enquanto não houver usuário, quem chegar
-primeiro ao endereço cria o administrador.
 
 Alternativa por variáveis, se preferir não usar a tela: no `.env` de `/opt/esteira`, acrescente
 `ADMIN_EMAIL`, `ADMIN_PASSWORD` e `ADMIN_NAME`, rode `docker compose up -d` lá dentro e, depois do
-primeiro login, apague as três linhas. Também dá para criar o administrador pela linha de comando;
-veja "Administrador inicial" em [operacao.md](operacao.md).
+primeiro login, apague as três linhas; o código não entra nesse caminho. Também dá para criar o
+administrador pela linha de comando; veja "Administrador inicial e senhas" em
+[operacao.md](operacao.md).
 
 ## 6. Cópia externa do backup
 
@@ -112,15 +129,17 @@ O backup diário já roda sozinho, mas fica só no servidor até você configura
 
 ## 7. Atualizar
 
-Sempre que houver uma versão nova, rode o mesmo comando da instalação, sem o endereço:
+Sempre que houver uma versão nova:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Gabrielhyds/impressao-3d/main/infra/install.sh | bash
+esteira atualizar
 ```
 
-Ele baixa o `docker-compose.yml` mais recente, puxa as imagens novas e reinicia só o que mudou. O
-`.env`, os dados e os segredos ficam como estão; as migrações do banco rodam sozinhas quando a API
-sobe. O mesmo pode ser feito à mão, em `/opt/esteira`:
+É o mesmo comando da instalação rodando de novo, sem o endereço
+(`curl -fsSL https://raw.githubusercontent.com/Gabrielhyds/impressao-3d/main/infra/install.sh | bash`):
+baixa o `docker-compose.yml` e o `esteira` mais recentes, puxa as imagens novas, reinicia só o que
+mudou e apaga as imagens antigas. O `.env`, os dados e os segredos ficam como estão; as migrações do
+banco rodam sozinhas quando a API sobe. O mesmo pode ser feito à mão, em `/opt/esteira`:
 
 ```bash
 docker compose pull && docker compose up -d
@@ -131,30 +150,40 @@ Para prender o sistema numa versão específica, ponha `ESTEIRA_TAG=sha-<7 carac
 
 ## 8. Onde ficam as coisas
 
+- `/usr/local/bin/esteira`: o comando do dia a dia (`esteira ajuda` lista o que ele faz). Se o
+  instalador não pôde escrever em `/usr/local/bin`, ele fica em `/opt/esteira/esteira` e o final da
+  instalação diz isso.
 - `/opt/esteira/docker-compose.yml` e `/opt/esteira/.env`: a instalação inteira. O `.env` tem só
   `PUBLIC_URL` e, se você quiser, as opcionais `NUXT_PUBLIC_BUSINESS_NAME` (nome do negócio no
   painel), `TZ` (fuso do backup; padrão `America/Sao_Paulo`), `BACKUP_RETENTION_DAYS` (padrão 14),
   `RCLONE_REMOTE`, `ESTEIRA_TAG` e `ADMIN_*`. Depois de mudar algo, `docker compose up -d`.
 - Volumes do Docker, com os dados: `esteira_pgdata` (banco), `esteira_uploads` (fotos e arquivos),
   `esteira_backups` (cópias locais), `esteira_caddy_data` (certificados), `esteira_rclone_config`
-  (acesso à cópia externa) e `esteira_config` (os segredos gerados). **O volume `esteira_config` faz
-  parte dos dados**: a senha do banco mora nele. Apagá-lo sem apagar `esteira_pgdata` deixa a API
-  sem acesso ao banco. `docker compose down -v` apaga todos os volumes; não use sem um backup
-  restaurável em mãos.
+  (acesso à cópia externa) e `esteira_config` (os segredos gerados e o código de primeiro acesso).
+  **O volume `esteira_config` faz parte dos dados**: a senha do banco mora nele. Apagá-lo sem apagar
+  `esteira_pgdata` deixa a API sem acesso ao banco. `docker compose down -v` apaga todos os volumes;
+  não use sem um backup restaurável em mãos.
+- Logs: `esteira logs` (ou `esteira logs api`). O Docker guarda no máximo 3 arquivos de 10 MB por
+  serviço, então eles não enchem o disco.
 
 ## 9. Problemas comuns
 
-- **`Instale o Docker primeiro`:** o passo 2 não foi feito (ou o Docker instalado é antigo, sem
-  `docker compose`). Rode o script de instalação do Docker e repita.
+- **`O Docker não está instalado e só o root pode instalá-lo`:** entre como `root` (ou troque o
+  `bash` do final do comando por `sudo bash`) e rode de novo; o instalador do Docker precisa disso.
+- **`Este Docker é antigo, sem docker compose`:** a VPS veio com um Docker sem o plugin do Compose.
+  Instale o plugin (`apt-get install docker-compose-plugin`) ou o Docker oficial (seção 2) e repita.
 - **A porta 80 ou 443 está ocupada:** algumas imagens de VPS vêm com Apache ou Nginx ligados.
   `ss -ltnp | grep -E ':80 |:443 '` mostra quem é; desligue com, por exemplo,
   `systemctl disable --now apache2`, e rode o comando de instalação de novo.
 - **O site não abre com HTTPS:** confira se o domínio aponta para o IP do servidor
   (`dig +short meusite.com.br`) e se as portas 80 e 443 estão liberadas no firewall;
-  `docker compose logs caddy` (em `/opt/esteira`) mostra a emissão do certificado.
-- **`A API não ficou saudável em 2 minutos`:** `docker compose logs api` mostra o motivo. Na
-  primeira subida numa VPS lenta pode ser só o tempo de criar o banco: rode `docker compose ps` um
-  minuto depois e veja se a API já está `healthy`.
+  `esteira logs caddy` mostra a emissão do certificado.
+- **`A API não ficou saudável em 2 minutos`:** `esteira logs api` mostra o motivo. Na primeira
+  subida numa VPS lenta pode ser só o tempo de criar o banco: rode `esteira status` um minuto depois
+  e veja se a API já está `healthy`.
+- **A tela de primeiro acesso diz `Código de primeiro acesso incorreto`:** o código é o que apareceu
+  no final da instalação; no servidor, `esteira status` o mostra de novo enquanto o primeiro acesso
+  estiver pendente. Maiúsculas, minúsculas e o traço não importam.
 - **Login dá "Origem não permitida":** o endereço no navegador é diferente do `PUBLIC_URL` do
   `.env`. Rode o comando de instalação de novo com o endereço certo.
 - **`Não consegui baixar as imagens` com `denied` ou `unauthorized`:** o GitHub cria os pacotes do
@@ -188,7 +217,7 @@ não vão junto). Enquanto isso o site fica fora do ar; uns dez minutos.
    ```
 
 3. Rode o comando da seção 4 com o seu endereço e espere o `Pronto`. Não precisa criar o
-   administrador: a conta antiga vem com o banco.
+   administrador nem usar o código de primeiro acesso: a conta antiga vem com o banco.
 
 4. Copie os backups e os uploads dos volumes antigos para os novos:
 
@@ -197,13 +226,11 @@ não vão junto). Enquanto isso o site fica fora do ar; uns dez minutos.
    docker run --rm -v infra_uploads:/de:ro -v esteira_uploads:/para alpine sh -c 'cp -a /de/. /para/'
    ```
 
-5. Restaure o banco a partir do dump anotado e reinicie a API (ela aplica as migrações que a versão
-   nova possa ter):
+5. Restaure o banco a partir do dump anotado. O comando para a API, restaura, religa a API (que
+   aplica as migrações que a versão nova possa ter) e repõe os uploads do mesmo backup, se houver:
 
    ```bash
-   cd /opt/esteira
-   docker compose exec backup /restore.sh /data/backups/db-AAAAMMDD-HHMMSS.dump
-   docker compose restart api
+   esteira restaurar db-AAAAMMDD-HHMMSS.dump
    ```
 
 6. Leve para o novo `/opt/esteira/.env` as opcionais que você usava no `.env` antigo
