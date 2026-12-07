@@ -7,6 +7,7 @@ const read = (path: string): string =>
   readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
 
 interface ComposeService {
+  logging?: { driver?: string; options?: Record<string, string> };
   image?: string;
   build?: unknown;
   user?: string;
@@ -65,6 +66,15 @@ describe('infra: contratos de produção', () => {
       }
       expect(ours.map(([name]) => name).sort()).toEqual(['api', 'backup', 'caddy', 'init', 'web']);
       for (const [name, s] of ours) expect(s.image, name).toMatch(/:\$\{ESTEIRA_TAG:-latest\}$/);
+    });
+
+    it('todos os serviços limitam os logs (json-file, 10m x 3)', () => {
+      for (const [name, service] of Object.entries(compose.services)) {
+        expect(service.logging, name).toEqual({
+          driver: 'json-file',
+          options: { 'max-size': '10m', 'max-file': '3' },
+        });
+      }
     });
 
     it('o projeto se chama esteira em qualquer diretório (volumes esteira_*)', () => {

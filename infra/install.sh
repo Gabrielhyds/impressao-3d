@@ -104,6 +104,13 @@ check_site() {
   fi
 }
 
+# As imagens que um `pull` de latest deixa sem tag ficariam para sempre; só as nossas (pelo rótulo
+# que o CI põe), para não mexer em outros projetos da mesma máquina. Falhar aqui não é grave.
+prune_images() {
+  docker image prune -f --filter "label=org.opencontainers.image.source=https://github.com/Gabrielhyds/impressao-3d" </dev/null >/dev/null ||
+    echo "Aviso: não consegui apagar as imagens antigas (docker image prune). O sistema está no ar mesmo assim." >&2
+}
+
 main() {
   parse_args "$@"
   check_docker
@@ -136,6 +143,7 @@ main() {
     fail "Não consegui subir os serviços. Veja o erro acima; se for porta 80 ou 443 ocupada, desligue o outro servidor web desta máquina."
   wait_for_api
   check_site "$public_url"
+  prune_images
 
   if [ "$first_install" = true ]; then
     echo "Pronto. Abra $public_url/app para criar o administrador."
