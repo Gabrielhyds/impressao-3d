@@ -23,6 +23,9 @@ export const envSchema = z.object({
   ADMIN_EMAIL: z.string().optional(),
   ADMIN_PASSWORD: z.string().optional(),
   ADMIN_NAME: z.string().optional(),
+  // Código da tela de primeiro acesso. Opcional fora de produção (sem ele a tela não pede código);
+  // em produção é obrigatório, e o serviço init o gera junto com os outros segredos.
+  SETUP_CODE: z.string().min(8, { error: 'precisa ter pelo menos 8 caracteres' }).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -37,9 +40,16 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     Object.entries(source).filter(([, value]) => value !== undefined && value !== ''),
   );
   const result = envSchema.safeParse(present);
-  if (result.success) return result.data;
-  const lines = result.error.issues.map(
-    (issue) => `  - ${issue.path.join('.') || '(raiz)'}: ${issue.message}`,
-  );
+  const lines = result.success
+    ? []
+    : result.error.issues.map(
+        (issue) => `  - ${issue.path.join('.') || '(raiz)'}: ${issue.message}`,
+      );
+  if (result.success && result.data.NODE_ENV === 'production' && !result.data.SETUP_CODE) {
+    lines.push(
+      '  - SETUP_CODE: obrigatório em produção; o serviço init o gera no volume esteira_config',
+    );
+  }
+  if (result.success && lines.length === 0) return result.data;
   throw new Error(`Configuração inválida:\n${lines.join('\n')}`);
 }

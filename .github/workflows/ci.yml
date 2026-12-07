@@ -95,14 +95,21 @@ jobs:
           echo
           # Ícones do Nuxt passam pelo Caddy para o web, não para a API.
           curl -fsS -o /dev/null 'http://localhost/api/_nuxt_icon/lucide.json?icons=house'
-          test "$(curl -fsS "$api/setup")" = '{"needed":true}'
-          code=$(curl -sS -o /dev/null -w '%{http_code}' -c "$jar" \
+          test "$(curl -fsS "$api/setup")" = '{"needed":true,"codeRequired":true}'
+          # Sem o código de primeiro acesso ninguém cria o administrador.
+          status=$(curl -sS -o /dev/null -w '%{http_code}' \
             -H 'Content-Type: application/json' -H 'Origin: http://localhost' \
             -d '{"name":"Dona","email":"dona@exemplo.com","password":"senha-forte-9"}' "$api/setup")
-          test "$code" = 201
+          test "$status" = 401
+          # O código fica no volume de configuração; é o que o install.sh imprime no final.
+          setup_code=$(docker compose -f infra/docker-compose.yml exec -T api cat /run/esteira/setup_code)
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -c "$jar" \
+            -H 'Content-Type: application/json' -H 'Origin: http://localhost' \
+            -d '{"name":"Dona","email":"dona@exemplo.com","password":"senha-forte-9","code":"'"$setup_code"'"}' "$api/setup")
+          test "$status" = 201
           # O cookie veio sem Secure (http) e vale: a sessão foi criada no primeiro acesso.
           curl -fsS -b "$jar" "$api/auth/me" | grep -q '"email":"dona@exemplo.com"'
-          test "$(curl -fsS "$api/setup")" = '{"needed":false}'
+          test "$(curl -fsS "$api/setup")" = '{"needed":false,"codeRequired":true}'
           # CLI de recuperação dentro do container, lendo os segredos do volume.
           docker compose -f infra/docker-compose.yml exec -T api \
             node dist/cli/users.js users reset-password --email dona@exemplo.com --password senha-forte-8
