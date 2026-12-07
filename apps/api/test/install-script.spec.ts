@@ -189,4 +189,37 @@ describe('install.sh', () => {
     expect(res.stderr).toContain('Aviso: não consegui apagar as imagens antigas');
     expect(res.stdout).toContain('Pronto.');
   });
+
+  it('primeira instalação imprime o código de primeiro acesso lido do container', () => {
+    const sb = makeSandbox();
+    const res = runScript('install.sh', sb, ['https://loja.exemplo.com']);
+    expect(res.status, res.stderr).toBe(0);
+    expect(res.stdout).toContain(
+      'Pronto. Abra https://loja.exemplo.com/app e use o código de primeiro acesso: ABCDE-FGHJK',
+    );
+    expect(readLog(sb)).toMatch(/docker compose exec -T api node -e .*\/api\/v1\/setup/);
+  });
+
+  it('atualização com o primeiro acesso já feito não mostra código', () => {
+    const sb = makeSandbox();
+    runScript('install.sh', sb, ['https://loja.exemplo.com']);
+    const res = runScript('install.sh', sb, [], { STUB_SETUP_DONE: '1' });
+    expect(res.stdout).toContain('Atualizado.');
+    expect(res.stdout).not.toContain('código');
+  });
+
+  it('atualização com o primeiro acesso pendente lembra o código', () => {
+    const sb = makeSandbox();
+    runScript('install.sh', sb, ['https://loja.exemplo.com']);
+    const res = runScript('install.sh', sb);
+    expect(res.stdout).toContain('Atualizado.');
+    expect(res.stdout).toContain('código de primeiro acesso: ABCDE-FGHJK');
+  });
+
+  it('se a consulta ao primeiro acesso falhar, aponta para esteira status', () => {
+    const sb = makeSandbox();
+    const res = runScript('install.sh', sb, ['https://loja.exemplo.com'], { STUB_API_DOWN: '1' });
+    expect(res.status, res.stderr).toBe(0);
+    expect(res.stdout).toContain('Para ver o código de primeiro acesso: esteira status');
+  });
 });

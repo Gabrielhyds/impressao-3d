@@ -6,7 +6,8 @@
 # O argumento é o endereço público: https://dominio, ou http://IP-da-VPS sem domínio. Só isso: sem
 # /caminho, porta ou ?consulta, porque o Caddy serve o site exatamente nesse endereço. Sem argumento,
 # mantém o PUBLIC_URL já gravado (ou http://localhost na primeira vez) e só atualiza as imagens.
-# Rodar de novo é a forma de atualizar: nada é apagado.
+# Rodar de novo é a forma de atualizar: nada é apagado. No final, enquanto ninguém criou o
+# administrador, mostra o código de primeiro acesso que a tela do painel pede.
 #
 # A instalação da fase 0 (clone do repositório em /opt/esteira) não é atualizada por este script:
 # ele reconhece o clone e aponta para "Vindo da instalação anterior" em docs/instalacao-vps.md.
@@ -123,6 +124,31 @@ prune_images() {
     echo "Aviso: não consegui apagar as imagens antigas (docker image prune). O sistema está no ar mesmo assim." >&2
 }
 
+# A porta 3000 não é exposta e, com https, o Caddy na 80 só redireciona: a consulta à API é feita
+# por dentro do container, com o Node da própria imagem. Imprime o corpo; falha se a resposta falhar.
+api_get() {
+  docker compose exec -T api node -e "fetch('http://localhost:3000/api/v1/$1').then(async (r) => { process.stdout.write(await r.text()); process.exit(r.ok ? 0 : 1); }).catch(() => process.exit(1))" </dev/null
+}
+
+# Enquanto ninguém criou o administrador, o código de primeiro acesso é o que falta para entrar; ele
+# fica no volume de configuração e só quem está na máquina o vê. Depois do primeiro acesso, nada.
+setup_hint() {
+  local url="$1" status code
+  if ! status="$(api_get setup 2>/dev/null)"; then
+    echo "Para ver o código de primeiro acesso: esteira status"
+    return 0
+  fi
+  case "$status" in
+  *'"needed":true'*)
+    if code="$(docker compose exec -T api cat /run/esteira/setup_code </dev/null 2>/dev/null)" && [ -n "$code" ]; then
+      echo "Abra $url/app e use o código de primeiro acesso: $code"
+    else
+      echo "Para ver o código de primeiro acesso: esteira status"
+    fi
+    ;;
+  esac
+}
+
 main() {
   parse_args "$@"
   check_docker
@@ -157,10 +183,21 @@ main() {
   check_site "$public_url"
   prune_images
 
+  local hint
+  hint="$(setup_hint "$public_url")"
   if [ "$first_install" = true ]; then
-    echo "Pronto. Abra $public_url/app para criar o administrador."
+    case "$hint" in
+    Abra*) echo "Pronto. $hint" ;;
+    # Sem .env mas com o banco de uma instalação anterior: o administrador já existe.
+    "") echo "Pronto. O sistema está em $public_url." ;;
+    *)
+      echo "Pronto. Abra $public_url/app para criar o administrador."
+      echo "$hint"
+      ;;
+    esac
   else
     echo "Atualizado. O sistema está em $public_url."
+    [ -z "$hint" ] || echo "$hint"
   fi
 }
 
