@@ -181,6 +181,8 @@ describe('esteira', () => {
     expect(readLog(sb)).toContain(
       'exec -T api node dist/cli/users.js users reset-password --email ana@exemplo.com --password com espaço $x',
     );
+    // Um argumento só (o dublê anota cada um entre colchetes): sem aspas no script viraria [com] [espaço] [$x].
+    expect(readLog(sb)).toContain('[--email] [ana@exemplo.com] [--password] [com espaço $x]');
   });
 
   it('senha sem a senha: pergunta duas vezes sem mostrar e usa a resposta', () => {
@@ -195,7 +197,7 @@ describe('esteira', () => {
     expect(res.status, res.stderr).toBe(0);
     expect(res.stderr).toContain('Nova senha:');
     expect(res.stdout + res.stderr).not.toContain('nova-senha-1');
-    expect(readLog(sb)).toContain('--password nova-senha-1');
+    expect(readLog(sb)).toContain('[--password] [nova-senha-1]');
   });
 
   it('senha com as duas respostas diferentes: não chama a CLI', () => {

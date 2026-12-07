@@ -43,6 +43,8 @@ export interface Sandbox {
 
 const dockerStubScript = (composeOk: boolean): string => `#!/bin/sh
 echo "docker $*" >> "$STUB_LOG"
+# Cada argumento entre colchetes: "$*" junta tudo com espaço e não mostraria uma senha quebrada em três.
+case "$*" in *reset-password*) { printf 'argv:'; printf ' [%s]' "$@"; echo; } >> "$STUB_LOG" ;; esac
 case "$*" in
   "compose version"*) exit ${composeOk ? 0 : 1} ;;
   "compose pull"*) if [ -n "$STUB_PULL_FAIL" ]; then echo "Error response from daemon: denied" >&2; exit 1; fi ;;
